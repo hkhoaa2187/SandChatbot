@@ -1,0 +1,2175 @@
+{
+  "id": "6PEiphNBz0R5KBYK",
+  "name": "Sand Outfit - Zalo Chatbot (Gemini + Haravan)",
+  "description": null,
+  "active": true,
+  "activeVersionId": "44682dff-ec50-4963-a939-c7a2ccbbe3eb",
+  "createdAt": "2026-11-26T12:04:25.558Z",
+  "updatedAt": "2026-12-02T11:59:20.559Z",
+  "isArchived": false,
+  "versionId": "44682dff-ec50-4963-a939-c7a2ccbbe3eb",
+  "versionCounter": 81,
+  "sourceWorkflowId": null,
+  "triggerCount": 1,
+  "nodes": [
+    {
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Zalo Message Trigger",
+      "webhookId": "cf236cb7-4d42-48a0-be90-c8f51dde22b3",
+      "type": "n8n-nodes-mtai-zalo-test-trial.zaloMessageTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1200,
+        208
+      ],
+      "parameters": {
+        "eventTypes": [
+          0,
+          1
+        ],
+        "selfListen": true,
+        "enableVoiceRecognition": false
+      },
+      "credentials": {
+        "zaloApi": {
+          "id": "YEpc4520dtUx0Ges",
+          "name": "Zalo Credentials account"
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Lọc tin nhắn khách",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        640,
+        208
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-only-test-group",
+              "leftValue": "={{ String($json.message?.threadId || $json.threadId || $json.data?.threadId || \"\") }}",
+              "rightValue": "5579902742450904541",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-not-bot-reply",
+              "leftValue": "={{ ($json.message?.data?.content?.title ?? $json.message?.data?.content ?? $json.text ?? $json.data?.content ?? $json.content ?? (typeof $json.message === \"string\" ? $json.message : \"\") ?? \"\").toString() }}",
+              "rightValue": "[BOT]",
+              "operator": {
+                "type": "string",
+                "operation": "notContains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {
+          "ignoreCase": true,
+          "looseTypeValidation": true
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0004-4000-8000-000000000004",
+      "name": "Chuẩn hóa tin nhắn",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -240,
+        208
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "field-thread-id",
+              "name": "threadId",
+              "value": "={{ $json.message?.threadId || $json.threadId || $json.data?.threadId || $json.message?.data?.uidFrom || $json.uidFrom || $json.data?.uidFrom }}",
+              "type": "string"
+            },
+            {
+              "id": "field-chat-input",
+              "name": "chatInput",
+              "value": "={{ (typeof $json.message?.data?.content === \"object\" ? ($json.message?.data?.content?.title || \"\") : ($json.message?.data?.content ?? $json.text ?? $json.data?.content ?? $json.content ?? (typeof $json.message === \"string\" ? $json.message : \"\") ?? \"\")).toString().trim().replace(/^\\/test\\s+/i, \"\").trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "field-sender-name",
+              "name": "senderName",
+              "value": "={{ $json.message?.data?.dName || $json.dName || $json.data?.dName || \"Khách\" }}",
+              "type": "string"
+            },
+            {
+              "id": "field-image-url",
+              "name": "imageUrl",
+              "value": "={{ $json.message?.data?.content?.href || $json.message?.data?.content?.thumb || \"\" }}",
+              "type": "string"
+            },
+            {
+              "id": "field-has-user-image",
+              "name": "hasUserImage",
+              "value": "={{ Boolean($json.message?.data?.content?.href || $json.message?.data?.content?.thumb) }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "name": "AI Agent (Sand Outfit)",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        1968,
+        208
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "={{ `=== KIẾN THỨC NỀN: QUY TẮC ỨNG XỬ & SKILL TƯ VẤN (skill.md) ===\n${$json.skillMd}\n\n=== KIẾN THỨC NỀN: THÔNG TIN DOANH NGHIỆP & CHÍNH SÁCH (data_company.md) ===\n${$json.dataCompanyMd}\n\n=== DỮ LIỆU ĐẦU VÀO: TOP 12 SẢN PHẨM PHÙ HỢP NHẤT (ĐÃ LỌC TỪ KHO) ===\nTừ khóa nhận diện từ tin nhắn khách: ${JSON.stringify($json.detectedKeywords)}\nDanh sách Top 12 sản phẩm (n: tên sản phẩm, c: loại đồ, m: màu sắc, g: giá thuê, full_url: link sản phẩm, full_img: link ảnh):\n${$json.topProductsJson}\n\n=== QUY TẮC BẮT BUỘC CHỐNG BỊA LINK, BÁO GIÁ & ĐỊNH DẠNG ĐẦU RA ===\n1. CHỐNG BỊA LINK TUYỆT ĐỐI: Chỉ được dùng NGUYÊN VĂN đường dẫn full_url và full_img từ danh sách Top 12 sản phẩm ở trên. Cấm tuyệt đối tự ghép chữ tạo link https://sandoutfit.com/products/... hoặc tự bịa URL ảnh.\n2. BÀN GIAO NHÂN VIÊN (SILENT_HANDOFF):\n   - Nếu trong Top 12 sản phẩm truyền vào KHÔNG có mẫu nào khớp đúng loại đồ và màu sắc khách yêu cầu, hoặc khách gửi ảnh sản phẩm bên ngoài (không có logo/watermark studio Sand Outfit), hoặc thuộc nhóm cần nhân viên xử lý (check kho/tồn kho/lịch thuê/đặt may >=10 bộ/khiếu nại): trả về DUY NHẤT chuỗi SILENT_HANDOFF (không bọc JSON).\n3. ĐỊNH DẠNG JSON ĐẦU RA BẮT BUỘC (khi bot tự trả lời):\n   Chỉ trả về đúng 1 JSON object hợp lệ (không thêm markdown hay giải thích ngoài JSON) gồm đúng 2 trường:\n   {\n     \"message\": \"câu tư vấn ngắn gọn tự nhiên dưới 35 từ, xưng bạn, đệm dạ/ạ/nha, chữ thường đầu câu, báo giá thuê (g) và có thể kèm link trang sản phẩm full_url; TUYỆT ĐỐI KHÔNG chèn link ảnh cdn.hstatic hay product.hstatic vào trong message\",\n     \"image_urls\": [\"full_img_1\", \"full_img_2\"]\n   }\n   - Nếu câu hỏi không cần gửi ảnh (ví dụ hỏi giờ mở cửa, địa chỉ, chính sách thuê, hỏi chung chung gửi link danh mục): để \"image_urls\": [].\n   - Nếu có gửi ảnh mẫu: \"image_urls\" chứa 1 đến tối đa 2 đường dẫn full_img thật từ Top 12.` }}"
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0006-4000-8000-000000000006",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1776,
+        464
+      ],
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.4
+        }
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "TeKnt4daVhvEvAKj",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0007-4000-8000-000000000007",
+      "name": "Simple Memory (Theo threadId)",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        1984,
+        464
+      ],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.threadId }}",
+        "contextWindowLength": 10
+      }
+    },
+    {
+      "id": "a1b2c3d4-0009-4000-8000-000000000009",
+      "name": "Kiểm tra chuyển nhân viên",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2256,
+        208
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "cond-silent-handoff",
+              "leftValue": "={{ ($json.output || '').includes('SILENT_HANDOFF') }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1b2c3d4-0011-4000-8000-000000000011",
+      "name": "Chuẩn bị tin nhắn tư vấn",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2520,
+        320
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "normal-reply",
+              "name": "replyText",
+              "value": "={{ $json.output.trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "normal-flag",
+              "name": "handoffFlag",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "normal-thread",
+              "name": "threadId",
+              "value": "={{ $('Chuẩn hóa tin nhắn').item.json.threadId }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Wait 5s (Gom tin nhắn)",
+      "webhookId": "sandoutfit-wait-3s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        208
+      ],
+      "parameters": {
+        "amount": 5,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "d8f09b00-616a-43da-9753-abb054c25779",
+      "name": "Gửi tin nhắn Zalo",
+      "type": "n8n-nodes-mtai-zalo-test-trial.zaloSendMessage",
+      "typeVersion": 4,
+      "position": [
+        2848,
+        304
+      ],
+      "parameters": {
+        "threadId": "={{ $json.threadId }}",
+        "type": "={{ $json.msgType }}",
+        "message": "={{ $json.replyText }}",
+        "quote": {},
+        "mentions": {}
+      },
+      "credentials": {
+        "zaloApi": {
+          "id": "YEpc4520dtUx0Ges",
+          "name": "Zalo Credentials account"
+        }
+      }
+    },
+    {
+      "id": "b04c1ef5-e329-4ed2-99a5-992de0f74b0d",
+      "name": "Tách ảnh sản phẩm",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2780,
+        320
+      ],
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst out = [];\nconst imgRegex = /(?:https?:\\/\\/|\\/\\/)[^\\s)\\]>\"]+\\.(?:jpg|jpeg|png|webp|jfif|gif)(?:\\?[^\\s)\\]>\"]*)?/gi;\n\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.recentBotReplies) staticData.recentBotReplies = [];\nconst now = Date.now();\nstaticData.recentBotReplies = staticData.recentBotReplies.filter(x => (now - x.ts) < 60000).slice(-20);\n\nfunction normalizeImageUrl(rawUrl) {\n  if (!rawUrl || typeof rawUrl !== 'string') return '';\n  let u = rawUrl.trim().replace(/[.,;!?]+$/, '');\n  if (u.startsWith('//')) u = 'https:' + u;\n  if (u.startsWith('http://')) u = 'https://' + u.slice(7);\n  if (!/^https:\\/\\/[^\\s]+$/i.test(u)) return '';\n  return u.replace(/ /g, '%20');\n}\n\nfunction stripImagesFromText(text) {\n  return String(text || '')\n    .replace(/!\\[[^\\]]*\\]\\(((?:https?:\\/\\/|\\/\\/)[^\\s)]+)\\)/g, '')\n    .replace(/\\[([^\\]]+)\\]\\(((?:https?:\\/\\/|\\/\\/)[^\\s)]+\\.(?:jpg|jpeg|png|webp|jfif|gif)[^\\s)]*)\\)/gi, '$1')\n    .replace(imgRegex, '')\n    .replace(/\\(\\s*\\)/g, '')\n    .replace(/[ \\t]+\\n/g, '\\n')\n    .replace(/\\n{2,}/g, '\\n')\n    .replace(/[ ]{2,}/g, ' ')\n    .trim();\n}\n\nfor (const item of items) {\n  const threadId = item.json.threadId || $('Chuẩn hóa tin nhắn').first().json.threadId;\n  const rawOutput = String(item.json.replyText || item.json.output || '').trim();\n  const msgType = $('Zalo Message Trigger').first().json.message?.type ?? 0;\n\n  let messageText = '';\n  let imageUrls = [];\n\n  // Thử parse JSON { message, image_urls }\n  const cleanedRaw = rawOutput.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n  let parsed = null;\n  try {\n    parsed = JSON.parse(cleanedRaw);\n  } catch (e) {\n    const jsonMatch = cleanedRaw.match(/\\{[\\s\\S]*\\}/);\n    if (jsonMatch) {\n      try { parsed = JSON.parse(jsonMatch[0]); } catch (e2) {}\n    }\n  }\n\n  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {\n    messageText = stripImagesFromText(parsed.message || '');\n    const rawImgs = Array.isArray(parsed.image_urls) ? parsed.image_urls : [];\n    imageUrls = [...new Set(rawImgs.map(normalizeImageUrl).filter(Boolean))].slice(0, 2);\n  } else {\n    const matches = rawOutput.match(imgRegex) || [];\n    imageUrls = [...new Set(matches.map(normalizeImageUrl).filter(Boolean))].slice(0, 2);\n    messageText = stripImagesFromText(rawOutput);\n  }\n\n  if (!messageText) messageText = 'dạ em gửi mình mẫu này nha';\n\n  staticData.recentBotReplies.push({ text: messageText, ts: now });\n\n  out.push({\n    json: {\n      threadId,\n      msgType,\n      replyText: messageText,\n      image_urls: imageUrls,\n      hasImage: imageUrls.length > 0\n    }\n  });\n}\n\nreturn out;"
+      }
+    },
+    {
+      "id": "36991082-d65a-4a00-b4f0-f2aca11cae9b",
+      "name": "Có ảnh đính kèm?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3040,
+        304
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-has-image",
+              "leftValue": "={{ $json.hasImage }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8743dd55-32f6-47f8-b92f-6c6c1dba955b",
+      "name": "Gửi ảnh Zalo",
+      "type": "n8n-nodes-mtai-zalo-test-trial.zaloSendMessage",
+      "typeVersion": 4,
+      "onError": "continueErrorOutput",
+      "position": [
+        3632,
+        240
+      ],
+      "parameters": {
+        "threadId": "={{ $json.threadId }}",
+        "type": "={{ $json.msgType }}",
+        "message": " ",
+        "quote": {},
+        "mentions": {},
+        "attachments": {
+          "attachment": [
+            {
+              "type": "url",
+              "imageUrl": "={{ $json.image_urls }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "zaloApi": {
+          "id": "YEpc4520dtUx0Ges",
+          "name": "Zalo Credentials account"
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0016-4000-8000-000000000016",
+      "name": "Lưu đệm tin nhắn",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        208
+      ],
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst threadId = String(item.threadId || '');\nconst chatInput = String(item.chatInput || '').trim();\nconst senderName = String(item.senderName || 'Khách');\nconst imageUrl = String(item.imageUrl || '').trim();\nconst hasUserImage = Boolean(item.hasUserImage && imageUrl);\n\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.queues) staticData.queues = {};\n\nconst now = Date.now();\nlet buf = staticData.queues[threadId];\nif (!buf || (now - (buf.updatedAt || 0)) > 60000) {\n  buf = { messages: [], imageUrl: '', hasUserImage: false, latestToken: '', updatedAt: now, senderName };\n}\n\nif (chatInput) {\n  buf.messages.push(chatInput);\n}\nif (hasUserImage && imageUrl) {\n  buf.hasUserImage = true;\n  buf.imageUrl = imageUrl;\n}\nconst token = `${now}-${Math.random().toString(36).slice(2, 8)}`;\nbuf.latestToken = token;\nbuf.updatedAt = now;\nbuf.senderName = senderName;\nstaticData.queues[threadId] = buf;\n\nreturn [{\n  json: {\n    threadId,\n    token,\n    senderName\n  }\n}];"
+      }
+    },
+    {
+      "id": "a1b2c3d4-0017-4000-8000-000000000017",
+      "name": "Kiểm tra lượt cuối & Gộp tin",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        208
+      ],
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst threadId = String(item.threadId || '');\nconst token = String(item.token || '');\n\nconst staticData = $getWorkflowStaticData('global');\nconst buf = staticData.queues?.[threadId];\n\nif (!buf || buf.latestToken !== token) {\n  return [{\n    json: {\n      shouldProcess: false,\n      threadId,\n      chatInput: '',\n      imageUrl: '',\n      hasUserImage: false,\n      senderName: item.senderName || 'Khách'\n    }\n  }];\n}\n\nconst combinedText = buf.messages.join(' ').replace(/\\s{2,}/g, ' ').trim();\nconst senderName = buf.senderName || item.senderName || 'Khách';\nconst imageUrl = buf.imageUrl || '';\nconst hasUserImage = Boolean(buf.hasUserImage && imageUrl);\ndelete staticData.queues[threadId];\n\nreturn [{\n  json: {\n    shouldProcess: true,\n    threadId,\n    chatInput: combinedText,\n    imageUrl,\n    hasUserImage,\n    senderName\n  }\n}];"
+      }
+    },
+    {
+      "id": "a1b2c3d4-0018-4000-8000-000000000018",
+      "name": "Có phải lượt cuối?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        720,
+        208
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-is-latest",
+              "leftValue": "={{ $json.shouldProcess }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1b2c3d4-0022-4000-8000-000000000022",
+      "name": "Có ảnh khách gửi?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        960,
+        208
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-user-image",
+              "leftValue": "={{ $json.hasUserImage }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1b2c3d4-0023-4000-8000-000000000023",
+      "name": "Tải ảnh khách gửi",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        -16
+      ],
+      "parameters": {
+        "url": "={{ $json.imageUrl }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0024-4000-8000-000000000024",
+      "name": "Gemini Vision (Phân tích ảnh)",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        -16
+      ],
+      "parameters": {
+        "resource": "image",
+        "operation": "analyze",
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-3.5-flash-lite",
+          "mode": "list",
+          "cachedResultName": "Gemini 3.5 Flash Lite"
+        },
+        "text": "Phân tích chi tiết trang phục trong ảnh này (loại trang phục, kiểu dáng, màu sắc, chất liệu, họa tiết, nam/nữ, phong cách) bằng tiếng Việt ngắn gọn để đối chiếu tìm mẫu tương tự trong kho Sand Outfit.",
+        "inputType": "binary",
+        "options": {}
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "TeKnt4daVhvEvAKj",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0025-4000-8000-000000000025",
+      "name": "Gộp mô tả ảnh vào chatInput",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1680,
+        -16
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "vision-chat-input",
+              "name": "chatInput",
+              "value": "={{ ($('Có phải lượt cuối?').item.json.chatInput ? $('Có phải lượt cuối?').item.json.chatInput + '\\n' : '') + '[Khách gửi ảnh mẫu trang phục - Phân tích Gemini Vision]: ' + ($json.content?.parts?.[0]?.text || $json.text || $json.output || JSON.stringify($json)) }}",
+              "type": "string"
+            },
+            {
+              "id": "vision-thread-id",
+              "name": "threadId",
+              "value": "={{ $('Có phải lượt cuối?').item.json.threadId }}",
+              "type": "string"
+            },
+            {
+              "id": "vision-sender-name",
+              "name": "senderName",
+              "value": "={{ $('Có phải lượt cuối?').item.json.senderName }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1b2c3d4-0026-4000-8000-000000000026",
+      "name": "Kiểm tra Mute & Lệnh /bot on",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        208
+      ],
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.mutedThreads) staticData.mutedThreads = {};\nif (!staticData.recentBotReplies) staticData.recentBotReplies = [];\n\nconst now = Date.now();\nconst out = [];\n\nfor (const item of items) {\n  const j = item.json || {};\n  const threadId = String(\n    j.message?.threadId || j.threadId || j.data?.threadId || j.message?.data?.uidFrom || j.uidFrom || j.data?.uidFrom || ''\n  );\n  const isSelf = Boolean(j.message?.isSelf ?? j.isSelf ?? j.data?.isSelf ?? false);\n  const rawText = (\n    typeof j.message?.data?.content === 'object'\n      ? (j.message?.data?.content?.title || '')\n      : (j.message?.data?.content ?? j.text ?? j.data?.content ?? j.content ?? (typeof j.message === 'string' ? j.message : '') ?? '')\n  ).toString().trim();\n\n  // 1. Chặn tin nhắn echo do chính bot vừa gửi (tránh lặp vô hạn)\n  if (isSelf && rawText) {\n    const isBotEcho =\n      rawText.includes('[BOT]') ||\n      staticData.recentBotReplies.some(r => (now - r.ts) < 60000 && r.text === rawText);\n    if (isBotEcho) {\n      continue;\n    }\n  }\n\n  // 2. Nếu tin nhắn là /bot on: Xóa threadId khỏi mutedThreads và dừng luồng ngay lập tức\n  if (rawText.toLowerCase() === '/bot on') {\n    if (threadId) {\n      delete staticData.mutedThreads[threadId];\n      if (staticData.queues) delete staticData.queues[threadId];\n    }\n    continue;\n  }\n\n  // 3. Nếu threadId có trong mutedThreads và tin nhắn không phải /bot on: Dừng luồng ngay lập tức\n  if (threadId && staticData.mutedThreads[threadId]) {\n    continue;\n  }\n\n  out.push({ json: { ...j, _botBlocked: false } });\n}\n\nreturn out;"
+      }
+    },
+    {
+      "id": "a1b2c3d4-0027-4000-8000-000000000027",
+      "name": "Bot đang mở?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        -480,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-bot-not-muted",
+              "leftValue": "={{ $json._botBlocked !== true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1b2c3d4-0028-4000-8000-000000000028",
+      "name": "Khóa bot vĩnh viễn (Mute)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2520,
+        40
+      ],
+      "parameters": {
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nif (!staticData.mutedThreads) staticData.mutedThreads = {};\n\nconst lastMsgData = $('Có phải lượt cuối?').first().json;\nconst threadId = String(lastMsgData.threadId || '');\nif (threadId) {\n  staticData.mutedThreads[threadId] = true;\n}\n\nreturn [{\n  json: {\n    threadId,\n    mutedPermanently: Boolean(threadId),\n    senderName: lastMsgData.senderName || 'Khách hàng',\n    chatInput: lastMsgData.chatInput || ''\n  }\n}];"
+      }
+    },
+    {
+      "id": "a1b2c3d4-0030-4000-8000-000000000030",
+      "name": "Soạn thông báo nhân viên",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2780,
+        40
+      ],
+      "parameters": {
+        "jsCode": "const lastMsgData = $('Có phải lượt cuối?').first().json;\nconst triggerMsg = $('Zalo Message Trigger').first().json;\n\nconst customerName = lastMsgData.senderName || 'Khách hàng';\nconst customerQuestion = lastMsgData.chatInput || '';\nconst customerThreadId = lastMsgData.threadId || '';\nconst msgType = triggerMsg.message?.type ?? 0;\n\n// Thay bằng threadId nhóm/tài khoản nhân viên điều phối khi chạy thật (hiện mặc định gửi vào chính threadId đang test)\nconst staffThreadId = customerThreadId;\n\nconst staffMessage = [\n  '[BOT] 🔔 BÀN GIAO NHÂN VIÊN (SILENT HANDOFF)',\n  `• Khách hàng: ${customerName}`,\n  `• Tin nhắn khách gửi: ${customerQuestion}`,\n  `• Thread ID: ${customerThreadId}`\n].join('\\n');\n\nreturn [{\n  json: {\n    staffThreadId,\n    msgType,\n    staffMessage\n  }\n}];"
+      }
+    },
+    {
+      "id": "a1b2c3d4-0031-4000-8000-000000000031",
+      "name": "Gửi thông báo nhân viên (Zalo)",
+      "type": "n8n-nodes-mtai-zalo-test-trial.zaloSendMessage",
+      "typeVersion": 4,
+      "position": [
+        3040,
+        40
+      ],
+      "parameters": {
+        "threadId": "={{ $json.staffThreadId }}",
+        "type": "={{ $json.msgType }}",
+        "message": "={{ $json.staffMessage }}",
+        "quote": {},
+        "mentions": {}
+      },
+      "credentials": {
+        "zaloApi": {
+          "id": "YEpc4520dtUx0Ges",
+          "name": "Zalo Credentials account"
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0032-4000-8000-000000000032",
+      "name": "Đọc Skill & Data Công Ty",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1456,
+        208
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst items = $input.all();\n\nlet skillMd = '';\nlet dataCompanyMd = '';\ntry {\n  skillMd = fs.readFileSync('/home/node/.n8n/skill.md', 'utf8').trim();\n} catch (e) {\n  skillMd = 'Không đọc được file /home/node/.n8n/skill.md: ' + e.message;\n}\ntry {\n  dataCompanyMd = fs.readFileSync('/home/node/.n8n/data_company.md', 'utf8').trim();\n} catch (e) {\n  dataCompanyMd = 'Không đọc được file /home/node/.n8n/data_company.md: ' + e.message;\n}\n\nreturn items.map(item => ({\n  json: {\n    ...item.json,\n    skillMd,\n    dataCompanyMd\n  }\n}));"
+      }
+    },
+    {
+      "id": "e6965d6f-2523-4ed6-8155-e80f0ae8b17c",
+      "name": "Đọc File Sản Phẩm Clean",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1632,
+        208
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst items = $input.all();\n\nlet productsList = [];\nlet productsLoadError = '';\ntry {\n  const raw = fs.readFileSync('/home/node/.n8n/sandoutfit_products_clean.json', 'utf8');\n  const parsed = JSON.parse(raw);\n  if (Array.isArray(parsed)) productsList = parsed;\n} catch (e) {\n  productsLoadError = 'Không đọc được file /home/node/.n8n/sandoutfit_products_clean.json: ' + e.message;\n}\n\nreturn items.map(item => ({\n  json: {\n    ...item.json,\n    productsList,\n    productsLoadError\n  }\n}));"
+      }
+    },
+    {
+      "id": "c04f4275-55ad-4d2e-8f28-30c354afc856",
+      "name": "Lọc Sản Phẩm Thông Minh (Pre-filter)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1808,
+        208
+      ],
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction normVi(s) {\n  return String(s || '')\n    .normalize('NFD')\n    .replace(/[\\u0300-\\u036f]/g, '')\n    .replace(/[đĐ]/g, 'd')\n    .toLowerCase()\n    .trim();\n}\n\nconst CLOTHING_TYPES = [\n  'tứ thân', 'bà ba', 'áo dài', 'yếm', 'vest', 'hiện đại', 'múa', 'cổ trang',\n  'dân tộc', 'hanbok', 'kimono', 'sườn xám', 'cosplay', 'váy', 'đầm',\n  'áo khoác', 'jumpsuit', 'hầu đồng', 'chú hề', 'noel', 'tết', 'dạ hội',\n  'công sở', 'thể thao', 'học sinh', 'lính', 'bác sĩ', 'phù thủy', 'công chúa',\n  'hoàng tử', 'nữ hoàng', 'outfit', 'sơ mi', 'chân váy', 'boot', 'giày',\n  'nón', 'mấn', 'quạt', 'phụ kiện', 'hiphop', 'kpop', 'nhảy', 'biểu diễn',\n  'văn nghệ', 'cô dâu', 'chú rể', 'hán phục', 'việt phục', 'nhật bình',\n  'áo tấc', 'ngũ thân', 'giao lĩnh', 'thủy thủ', 'cao bồi', 'cướp biển',\n  'siêu nhân', 'công an', 'bộ đội', 'yukata', 'tây tạng', 'ấn độ', 'thái lan'\n];\n\nconst COLORS = [\n  'xanh dương', 'xanh lá', 'xanh ngọc', 'xanh coban', 'xanh rêu', 'xanh đen',\n  'xanh than', 'xanh pastel', 'vàng đồng', 'ánh kim', 'rượu vang', 'bã trầu',\n  'đỏ', 'trắng', 'đen', 'xanh', 'vàng', 'hồng', 'tím', 'cam', 'nâu', 'bạc',\n  'xám', 'ghi', 'kem', 'be', 'nude', 'đô'\n];\n\nconst STOPWORDS = new Set([\n  'shop', 'cho', 'em', 'minh', 'ban', 'anh', 'chi', 'co', 'khong', 'ko', 'k',\n  'a', 'nha', 'nhe', 'voi', 'mau', 'nao', 'do', 'thue', 'mua', 'gia', 'bao',\n  'nhieu', 'xem', 'gui', 'anh', 'hinh', 'can', 'tim', 'muon', 'lay', 'ngay',\n  'bo', 'cai', 'chiec', 'loai', 'kieu', 'trang', 'phuc', 'mac', 'di', 'the',\n  'duoc', 'khach', 'hoi', 've', 'cua', 'tu', 'van', 'giup', 'nhe', 'ne'\n]);\n\nfunction buildFullUrl(u) {\n  const s = String(u || '').trim();\n  if (!s) return '';\n  if (/^https?:\\/\\//i.test(s)) return s;\n  return 'https://sandoutfit.com/products/' + s.replace(/^\\/?(products\\/)?/, '');\n}\n\nfunction buildFullImg(i) {\n  let s = String(i || '').trim();\n  if (!s) return '';\n  if (s.startsWith('//')) s = 'https:' + s;\n  else if (s.startsWith('http://')) s = 'https://' + s.slice(7);\n  else if (!/^https?:\\/\\//i.test(s)) {\n    s = 'https://cdn.hstatic.net/products/200000774833/' + s.replace(/^\\/+/, '');\n  }\n  return s.replace(/ /g, '%20');\n}\n\nfunction matchKeywords(rawText, normText, dict) {\n  const found = [];\n  for (const kw of dict) {\n    const kwNorm = normVi(kw);\n    const re = new RegExp('(^|\\\\s|[,.;:!?/()])' + kwNorm.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&') + '($|\\\\s|[,.;:!?/()])', 'i');\n    if (rawText.includes(kw) || re.test(normText)) {\n      if (!found.some(f => f !== kw && normVi(f).includes(kwNorm))) {\n        found.push(kw);\n      }\n    }\n  }\n  return found;\n}\n\nreturn items.map(item => {\n  const { productsList, ...restJson } = item.json;\n  const list = Array.isArray(productsList) ? productsList : [];\n  const chatRaw = String(restJson.chatInput || '').toLowerCase();\n  const chatNorm = normVi(chatRaw);\n\n  const detectedTypes = matchKeywords(chatRaw, chatNorm, CLOTHING_TYPES);\n  const detectedColors = matchKeywords(chatRaw, chatNorm, COLORS);\n\n  const usedNormWords = new Set(\n    [...detectedTypes, ...detectedColors].flatMap(k => normVi(k).split(/\\s+/))\n  );\n  const extraKws = chatNorm\n    .replace(/[^\\p{L}\\p{N}\\s]/gu, ' ')\n    .split(/\\s+/)\n    .filter(w => w.length >= 2 && !STOPWORDS.has(w) && !usedNormWords.has(w));\n\n  const scored = [];\n  for (const p of list) {\n    if (!p || !p.n) continue;\n\n    const nRaw = String(p.n || '').toLowerCase();\n    const cRaw = String(p.c || '').toLowerCase();\n    const mRaw = String(p.m || '').toLowerCase();\n\n    const nNorm = normVi(nRaw);\n    const cNorm = normVi(cRaw);\n    const mNorm = normVi(mRaw);\n\n    let typeScore = 0;\n    let colorScore = 0;\n    let extraScore = 0;\n\n    for (const t of detectedTypes) {\n      const tNorm = normVi(t);\n      let hit = false;\n      if (nRaw.includes(t)) { typeScore += 25; hit = true; }\n      else if (nNorm.includes(tNorm)) { typeScore += 18; hit = true; }\n      if (cRaw.includes(t)) { typeScore += 20; hit = true; }\n      else if (cNorm.includes(tNorm)) { typeScore += 14; hit = true; }\n      if (!hit && mNorm.includes(tNorm)) { typeScore += 5; }\n    }\n\n    for (const col of detectedColors) {\n      const colNorm = normVi(col);\n      if (mRaw.includes(col)) { colorScore += 25; }\n      else if (mNorm.includes(colNorm)) { colorScore += 18; }\n      if (nRaw.includes(col)) { colorScore += 15; }\n      else if (nNorm.includes(colNorm)) { colorScore += 10; }\n    }\n\n    for (const kw of extraKws) {\n      if (nNorm.includes(kw)) extraScore += 8;\n      if (cNorm.includes(kw)) extraScore += 5;\n      if (mNorm.includes(kw)) extraScore += 6;\n    }\n\n    const hasType = typeScore > 0;\n    const hasColor = colorScore > 0;\n    let totalScore = typeScore + colorScore + extraScore;\n    if (hasType && hasColor) {\n      totalScore += 60;\n    }\n\n    if (totalScore <= 0) continue;\n\n    scored.push({\n      score: totalScore,\n      n: p.n,\n      c: p.c || '',\n      m: p.m || '',\n      g: p.g || '',\n      full_url: buildFullUrl(p.u),\n      full_img: buildFullImg(p.i)\n    });\n  }\n\n  scored.sort((a, b) => b.score - a.score);\n  const topProducts = scored.slice(0, 12).map(({ score, ...rest }) => rest);\n\n  return {\n    json: {\n      ...restJson,\n      detectedKeywords: {\n        types: detectedTypes,\n        colors: detectedColors,\n        extra: extraKws\n      },\n      matchedCount: scored.length,\n      topProducts,\n      topProductsJson: JSON.stringify(topProducts, null, 2)\n    }\n  };\n});"
+      }
+    },
+    {
+      "id": "2cc7d213-7b04-4cfe-a6af-ff7e17a48d05",
+      "name": "Split Out Ảnh",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        3248,
+        240
+      ],
+      "parameters": {
+        "fieldToSplitOut": "image_urls",
+        "include": "allOtherFields",
+        "options": {}
+      }
+    },
+    {
+      "id": "b9b0e937-a558-47aa-a44b-5135937c7b2b",
+      "name": "Tải Ảnh Sản Phẩm",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3440,
+        240
+      ],
+      "parameters": {
+        "url": "={{ $json.image_urls }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Zalo Message Trigger": {
+      "main": [
+        [
+          {
+            "node": "Kiểm tra Mute & Lệnh /bot on",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lọc tin nhắn khách": {
+      "main": [
+        [
+          {
+            "node": "Bot đang mở?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Chuẩn hóa tin nhắn": {
+      "main": [
+        [
+          {
+            "node": "Lưu đệm tin nhắn",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent (Sand Outfit)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory (Theo threadId)": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent (Sand Outfit)",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent (Sand Outfit)": {
+      "main": [
+        [
+          {
+            "node": "Kiểm tra chuyển nhân viên",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kiểm tra chuyển nhân viên": {
+      "main": [
+        [
+          {
+            "node": "Khóa bot vĩnh viễn (Mute)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chuẩn bị tin nhắn tư vấn",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chuẩn bị tin nhắn tư vấn": {
+      "main": [
+        [
+          {
+            "node": "Tách ảnh sản phẩm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 5s (Gom tin nhắn)": {
+      "main": [
+        [
+          {
+            "node": "Kiểm tra lượt cuối & Gộp tin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gửi tin nhắn Zalo": {
+      "main": [
+        []
+      ]
+    },
+    "Tách ảnh sản phẩm": {
+      "main": [
+        [
+          {
+            "node": "Gửi tin nhắn Zalo",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Có ảnh đính kèm?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Có ảnh đính kèm?": {
+      "main": [
+        [
+          {
+            "node": "Split Out Ảnh",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Lưu đệm tin nhắn": {
+      "main": [
+        [
+          {
+            "node": "Wait 5s (Gom tin nhắn)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kiểm tra lượt cuối & Gộp tin": {
+      "main": [
+        [
+          {
+            "node": "Có phải lượt cuối?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Có phải lượt cuối?": {
+      "main": [
+        [
+          {
+            "node": "Có ảnh khách gửi?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Gửi ảnh Zalo": {
+      "main": [
+        []
+      ]
+    },
+    "Có ảnh khách gửi?": {
+      "main": [
+        [
+          {
+            "node": "Tải ảnh khách gửi",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Đọc Skill & Data Công Ty",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tải ảnh khách gửi": {
+      "main": [
+        [
+          {
+            "node": "Gemini Vision (Phân tích ảnh)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Vision (Phân tích ảnh)": {
+      "main": [
+        [
+          {
+            "node": "Gộp mô tả ảnh vào chatInput",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gộp mô tả ảnh vào chatInput": {
+      "main": [
+        [
+          {
+            "node": "Đọc Skill & Data Công Ty",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kiểm tra Mute & Lệnh /bot on": {
+      "main": [
+        [
+          {
+            "node": "Lọc tin nhắn khách",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bot đang mở?": {
+      "main": [
+        [
+          {
+            "node": "Chuẩn hóa tin nhắn",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Soạn thông báo nhân viên": {
+      "main": [
+        [
+          {
+            "node": "Gửi thông báo nhân viên (Zalo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đọc Skill & Data Công Ty": {
+      "main": [
+        [
+          {
+            "node": "Đọc File Sản Phẩm Clean",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Khóa bot vĩnh viễn (Mute)": {
+      "main": [
+        [
+          {
+            "node": "Soạn thông báo nhân viên",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đọc File Sản Phẩm Clean": {
+      "main": [
+        [
+          {
+            "node": "Lọc Sản Phẩm Thông Minh (Pre-filter)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lọc Sản Phẩm Thông Minh (Pre-filter)": {
+      "main": [
+        [
+          {
+            "node": "AI Agent (Sand Outfit)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out Ảnh": {
+      "main": [
+        [
+          {
+            "node": "Tải Ảnh Sản Phẩm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tải Ảnh Sản Phẩm": {
+      "main": [
+        [
+          {
+            "node": "Gửi ảnh Zalo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "binaryMode": "separate"
+  },
+  "staticData": {
+    "node:Zalo Message Trigger": {
+      "isConnected": true,
+      "eventTypes": [
+        0,
+        1
+      ]
+    },
+    "global": {
+      "mutedThreads": {
+        "5579902742450904541": true
+      },
+      "buffers": {},
+      "recentBotReplies": [
+        {
+          "text": "dạ bên em có những mẫu tứ thân đỏ như thế này ạ https://sandoutfit.com/products/ao-tu-than-cach-tan-mau-do https://sandoutfit.com/products/ao-tu-than-truyen-thong-mau-do",
+          "ts": 1795950093791
+        },
+        {
+          "text": "dạ bên em có những mẫu tứ thân đỏ như thế này ạ https://sandoutfit.com/products/ao-tu-than-cach-tan-mau-do https://sandoutfit.com/products/ao-tu-than-truyen-thong-mau-do",
+          "ts": 1795950093791
+        }
+      ],
+      "queues": {}
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "6PEiphNBz0R5KBYK",
+      "projectId": "OOib4FOrxlGkwu2K",
+      "project": {
+        "id": "OOib4FOrxlGkwu2K",
+        "name": "SandOutfit 01 <hoangdangkhoa21082007@gmail.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "e1b0586c-8960-43b3-99b4-f92cb10cd516",
+        "createdAt": "2026-11-26T10:56:08.160Z",
+        "updatedAt": "2026-11-26T10:58:01.922Z"
+      },
+      "createdAt": "2026-11-26T12:04:25.565Z",
+      "updatedAt": "2026-11-26T12:04:25.565Z"
+    }
+  ],
+  "activeVersion": {
+    "versionId": "44682dff-ec50-4963-a939-c7a2ccbbe3eb",
+    "workflowId": "6PEiphNBz0R5KBYK",
+    "nodes": [
+      {
+        "id": "a1b2c3d4-0001-4000-8000-000000000001",
+        "name": "Zalo Message Trigger",
+        "webhookId": "cf236cb7-4d42-48a0-be90-c8f51dde22b3",
+        "type": "n8n-nodes-mtai-zalo-test-trial.zaloMessageTrigger",
+        "typeVersion": 1,
+        "position": [
+          -1200,
+          208
+        ],
+        "parameters": {
+          "eventTypes": [
+            0,
+            1
+          ],
+          "selfListen": true,
+          "enableVoiceRecognition": false
+        },
+        "credentials": {
+          "zaloApi": {
+            "id": "YEpc4520dtUx0Ges",
+            "name": "Zalo Credentials account"
+          }
+        }
+      },
+      {
+        "id": "a1b2c3d4-0002-4000-8000-000000000002",
+        "name": "Lọc tin nhắn khách",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          640,
+          208
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": false,
+              "leftValue": "",
+              "typeValidation": "loose",
+              "version": 1
+            },
+            "conditions": [
+              {
+                "id": "cond-only-test-group",
+                "leftValue": "={{ String($json.message?.threadId || $json.threadId || $json.data?.threadId || \"\") }}",
+                "rightValue": "5579902742450904541",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                }
+              },
+              {
+                "id": "cond-not-bot-reply",
+                "leftValue": "={{ ($json.message?.data?.content?.title ?? $json.message?.data?.content ?? $json.text ?? $json.data?.content ?? $json.content ?? (typeof $json.message === \"string\" ? $json.message : \"\") ?? \"\").toString() }}",
+                "rightValue": "[BOT]",
+                "operator": {
+                  "type": "string",
+                  "operation": "notContains"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {
+            "ignoreCase": true,
+            "looseTypeValidation": true
+          }
+        }
+      },
+      {
+        "id": "a1b2c3d4-0004-4000-8000-000000000004",
+        "name": "Chuẩn hóa tin nhắn",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          -240,
+          208
+        ],
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "id": "field-thread-id",
+                "name": "threadId",
+                "value": "={{ $json.message?.threadId || $json.threadId || $json.data?.threadId || $json.message?.data?.uidFrom || $json.uidFrom || $json.data?.uidFrom }}",
+                "type": "string"
+              },
+              {
+                "id": "field-chat-input",
+                "name": "chatInput",
+                "value": "={{ (typeof $json.message?.data?.content === \"object\" ? ($json.message?.data?.content?.title || \"\") : ($json.message?.data?.content ?? $json.text ?? $json.data?.content ?? $json.content ?? (typeof $json.message === \"string\" ? $json.message : \"\") ?? \"\")).toString().trim().replace(/^\\/test\\s+/i, \"\").trim() }}",
+                "type": "string"
+              },
+              {
+                "id": "field-sender-name",
+                "name": "senderName",
+                "value": "={{ $json.message?.data?.dName || $json.dName || $json.data?.dName || \"Khách\" }}",
+                "type": "string"
+              },
+              {
+                "id": "field-image-url",
+                "name": "imageUrl",
+                "value": "={{ $json.message?.data?.content?.href || $json.message?.data?.content?.thumb || \"\" }}",
+                "type": "string"
+              },
+              {
+                "id": "field-has-user-image",
+                "name": "hasUserImage",
+                "value": "={{ Boolean($json.message?.data?.content?.href || $json.message?.data?.content?.thumb) }}",
+                "type": "boolean"
+              }
+            ]
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "a1b2c3d4-0005-4000-8000-000000000005",
+        "name": "AI Agent (Sand Outfit)",
+        "type": "@n8n/n8n-nodes-langchain.agent",
+        "typeVersion": 1.7,
+        "position": [
+          1968,
+          208
+        ],
+        "parameters": {
+          "promptType": "define",
+          "text": "={{ $json.chatInput }}",
+          "options": {
+            "systemMessage": "={{ `=== KIẾN THỨC NỀN: QUY TẮC ỨNG XỬ & SKILL TƯ VẤN (skill.md) ===\n${$json.skillMd}\n\n=== KIẾN THỨC NỀN: THÔNG TIN DOANH NGHIỆP & CHÍNH SÁCH (data_company.md) ===\n${$json.dataCompanyMd}\n\n=== DỮ LIỆU ĐẦU VÀO: TOP 12 SẢN PHẨM PHÙ HỢP NHẤT (ĐÃ LỌC TỪ KHO) ===\nTừ khóa nhận diện từ tin nhắn khách: ${JSON.stringify($json.detectedKeywords)}\nDanh sách Top 12 sản phẩm (n: tên sản phẩm, c: loại đồ, m: màu sắc, g: giá thuê, full_url: link sản phẩm, full_img: link ảnh):\n${$json.topProductsJson}\n\n=== QUY TẮC BẮT BUỘC CHỐNG BỊA LINK, BÁO GIÁ & ĐỊNH DẠNG ĐẦU RA ===\n1. CHỐNG BỊA LINK TUYỆT ĐỐI: Chỉ được dùng NGUYÊN VĂN đường dẫn full_url và full_img từ danh sách Top 12 sản phẩm ở trên. Cấm tuyệt đối tự ghép chữ tạo link https://sandoutfit.com/products/... hoặc tự bịa URL ảnh.\n2. BÀN GIAO NHÂN VIÊN (SILENT_HANDOFF):\n   - Nếu trong Top 12 sản phẩm truyền vào KHÔNG có mẫu nào khớp đúng loại đồ và màu sắc khách yêu cầu, hoặc khách gửi ảnh sản phẩm bên ngoài (không có logo/watermark studio Sand Outfit), hoặc thuộc nhóm cần nhân viên xử lý (check kho/tồn kho/lịch thuê/đặt may >=10 bộ/khiếu nại): trả về DUY NHẤT chuỗi SILENT_HANDOFF (không bọc JSON).\n3. ĐỊNH DẠNG JSON ĐẦU RA BẮT BUỘC (khi bot tự trả lời):\n   Chỉ trả về đúng 1 JSON object hợp lệ (không thêm markdown hay giải thích ngoài JSON) gồm đúng 2 trường:\n   {\n     \"message\": \"câu tư vấn ngắn gọn tự nhiên dưới 35 từ, xưng bạn, đệm dạ/ạ/nha, chữ thường đầu câu, báo giá thuê (g) và có thể kèm link trang sản phẩm full_url; TUYỆT ĐỐI KHÔNG chèn link ảnh cdn.hstatic hay product.hstatic vào trong message\",\n     \"image_urls\": [\"full_img_1\", \"full_img_2\"]\n   }\n   - Nếu câu hỏi không cần gửi ảnh (ví dụ hỏi giờ mở cửa, địa chỉ, chính sách thuê, hỏi chung chung gửi link danh mục): để \"image_urls\": [].\n   - Nếu có gửi ảnh mẫu: \"image_urls\" chứa 1 đến tối đa 2 đường dẫn full_img thật từ Top 12.` }}"
+          }
+        }
+      },
+      {
+        "id": "a1b2c3d4-0006-4000-8000-000000000006",
+        "name": "Google Gemini Chat Model",
+        "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+        "typeVersion": 1,
+        "position": [
+          1776,
+          464
+        ],
+        "parameters": {
+          "modelName": "models/gemini-3.5-flash-lite",
+          "options": {
+            "temperature": 0.4
+          }
+        },
+        "credentials": {
+          "googlePalmApi": {
+            "id": "TeKnt4daVhvEvAKj",
+            "name": "Google Gemini(PaLM) Api account"
+          }
+        }
+      },
+      {
+        "id": "a1b2c3d4-0007-4000-8000-000000000007",
+        "name": "Simple Memory (Theo threadId)",
+        "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+        "typeVersion": 1.3,
+        "position": [
+          1984,
+          464
+        ],
+        "parameters": {
+          "sessionIdType": "customKey",
+          "sessionKey": "={{ $json.threadId }}",
+          "contextWindowLength": 10
+        }
+      },
+      {
+        "id": "a1b2c3d4-0009-4000-8000-000000000009",
+        "name": "Kiểm tra chuyển nhân viên",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          2256,
+          208
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": false,
+              "leftValue": "",
+              "typeValidation": "loose"
+            },
+            "conditions": [
+              {
+                "id": "cond-silent-handoff",
+                "leftValue": "={{ ($json.output || '').includes('SILENT_HANDOFF') }}",
+                "rightValue": true,
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "a1b2c3d4-0011-4000-8000-000000000011",
+        "name": "Chuẩn bị tin nhắn tư vấn",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          2520,
+          320
+        ],
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "id": "normal-reply",
+                "name": "replyText",
+                "value": "={{ $json.output.trim() }}",
+                "type": "string"
+              },
+              {
+                "id": "normal-flag",
+                "name": "handoffFlag",
+                "value": "",
+                "type": "string"
+              },
+              {
+                "id": "normal-thread",
+                "name": "threadId",
+                "value": "={{ $('Chuẩn hóa tin nhắn').item.json.threadId }}",
+                "type": "string"
+              }
+            ]
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "a1b2c3d4-0003-4000-8000-000000000003",
+        "name": "Wait 5s (Gom tin nhắn)",
+        "webhookId": "sandoutfit-wait-3s",
+        "type": "n8n-nodes-base.wait",
+        "typeVersion": 1.1,
+        "position": [
+          240,
+          208
+        ],
+        "parameters": {
+          "amount": 5,
+          "unit": "seconds"
+        }
+      },
+      {
+        "id": "d8f09b00-616a-43da-9753-abb054c25779",
+        "name": "Gửi tin nhắn Zalo",
+        "type": "n8n-nodes-mtai-zalo-test-trial.zaloSendMessage",
+        "typeVersion": 4,
+        "position": [
+          2848,
+          304
+        ],
+        "parameters": {
+          "threadId": "={{ $json.threadId }}",
+          "type": "={{ $json.msgType }}",
+          "message": "={{ $json.replyText }}",
+          "quote": {},
+          "mentions": {}
+        },
+        "credentials": {
+          "zaloApi": {
+            "id": "YEpc4520dtUx0Ges",
+            "name": "Zalo Credentials account"
+          }
+        }
+      },
+      {
+        "id": "b04c1ef5-e329-4ed2-99a5-992de0f74b0d",
+        "name": "Tách ảnh sản phẩm",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2780,
+          320
+        ],
+        "parameters": {
+          "jsCode": "const items = $input.all();\nconst out = [];\nconst imgRegex = /(?:https?:\\/\\/|\\/\\/)[^\\s)\\]>\"]+\\.(?:jpg|jpeg|png|webp|jfif|gif)(?:\\?[^\\s)\\]>\"]*)?/gi;\n\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.recentBotReplies) staticData.recentBotReplies = [];\nconst now = Date.now();\nstaticData.recentBotReplies = staticData.recentBotReplies.filter(x => (now - x.ts) < 60000).slice(-20);\n\nfunction normalizeImageUrl(rawUrl) {\n  if (!rawUrl || typeof rawUrl !== 'string') return '';\n  let u = rawUrl.trim().replace(/[.,;!?]+$/, '');\n  if (u.startsWith('//')) u = 'https:' + u;\n  if (u.startsWith('http://')) u = 'https://' + u.slice(7);\n  if (!/^https:\\/\\/[^\\s]+$/i.test(u)) return '';\n  return u.replace(/ /g, '%20');\n}\n\nfunction stripImagesFromText(text) {\n  return String(text || '')\n    .replace(/!\\[[^\\]]*\\]\\(((?:https?:\\/\\/|\\/\\/)[^\\s)]+)\\)/g, '')\n    .replace(/\\[([^\\]]+)\\]\\(((?:https?:\\/\\/|\\/\\/)[^\\s)]+\\.(?:jpg|jpeg|png|webp|jfif|gif)[^\\s)]*)\\)/gi, '$1')\n    .replace(imgRegex, '')\n    .replace(/\\(\\s*\\)/g, '')\n    .replace(/[ \\t]+\\n/g, '\\n')\n    .replace(/\\n{2,}/g, '\\n')\n    .replace(/[ ]{2,}/g, ' ')\n    .trim();\n}\n\nfor (const item of items) {\n  const threadId = item.json.threadId || $('Chuẩn hóa tin nhắn').first().json.threadId;\n  const rawOutput = String(item.json.replyText || item.json.output || '').trim();\n  const msgType = $('Zalo Message Trigger').first().json.message?.type ?? 0;\n\n  let messageText = '';\n  let imageUrls = [];\n\n  // Thử parse JSON { message, image_urls }\n  const cleanedRaw = rawOutput.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n  let parsed = null;\n  try {\n    parsed = JSON.parse(cleanedRaw);\n  } catch (e) {\n    const jsonMatch = cleanedRaw.match(/\\{[\\s\\S]*\\}/);\n    if (jsonMatch) {\n      try { parsed = JSON.parse(jsonMatch[0]); } catch (e2) {}\n    }\n  }\n\n  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {\n    messageText = stripImagesFromText(parsed.message || '');\n    const rawImgs = Array.isArray(parsed.image_urls) ? parsed.image_urls : [];\n    imageUrls = [...new Set(rawImgs.map(normalizeImageUrl).filter(Boolean))].slice(0, 2);\n  } else {\n    const matches = rawOutput.match(imgRegex) || [];\n    imageUrls = [...new Set(matches.map(normalizeImageUrl).filter(Boolean))].slice(0, 2);\n    messageText = stripImagesFromText(rawOutput);\n  }\n\n  if (!messageText) messageText = 'dạ em gửi mình mẫu này nha';\n\n  staticData.recentBotReplies.push({ text: messageText, ts: now });\n\n  out.push({\n    json: {\n      threadId,\n      msgType,\n      replyText: messageText,\n      image_urls: imageUrls,\n      hasImage: imageUrls.length > 0\n    }\n  });\n}\n\nreturn out;"
+        }
+      },
+      {
+        "id": "36991082-d65a-4a00-b4f0-f2aca11cae9b",
+        "name": "Có ảnh đính kèm?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          3040,
+          304
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": false,
+              "leftValue": "",
+              "typeValidation": "loose",
+              "version": 1
+            },
+            "conditions": [
+              {
+                "id": "cond-has-image",
+                "leftValue": "={{ $json.hasImage }}",
+                "rightValue": true,
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "8743dd55-32f6-47f8-b92f-6c6c1dba955b",
+        "name": "Gửi ảnh Zalo",
+        "type": "n8n-nodes-mtai-zalo-test-trial.zaloSendMessage",
+        "typeVersion": 4,
+        "onError": "continueErrorOutput",
+        "position": [
+          3632,
+          240
+        ],
+        "parameters": {
+          "threadId": "={{ $json.threadId }}",
+          "type": "={{ $json.msgType }}",
+          "message": " ",
+          "quote": {},
+          "mentions": {},
+          "attachments": {
+            "attachment": [
+              {
+                "type": "url",
+                "imageUrl": "={{ $json.image_urls }}"
+              }
+            ]
+          }
+        },
+        "credentials": {
+          "zaloApi": {
+            "id": "YEpc4520dtUx0Ges",
+            "name": "Zalo Credentials account"
+          }
+        }
+      },
+      {
+        "id": "a1b2c3d4-0016-4000-8000-000000000016",
+        "name": "Lưu đệm tin nhắn",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          0,
+          208
+        ],
+        "parameters": {
+          "jsCode": "const item = $input.first().json;\nconst threadId = String(item.threadId || '');\nconst chatInput = String(item.chatInput || '').trim();\nconst senderName = String(item.senderName || 'Khách');\nconst imageUrl = String(item.imageUrl || '').trim();\nconst hasUserImage = Boolean(item.hasUserImage && imageUrl);\n\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.queues) staticData.queues = {};\n\nconst now = Date.now();\nlet buf = staticData.queues[threadId];\nif (!buf || (now - (buf.updatedAt || 0)) > 60000) {\n  buf = { messages: [], imageUrl: '', hasUserImage: false, latestToken: '', updatedAt: now, senderName };\n}\n\nif (chatInput) {\n  buf.messages.push(chatInput);\n}\nif (hasUserImage && imageUrl) {\n  buf.hasUserImage = true;\n  buf.imageUrl = imageUrl;\n}\nconst token = `${now}-${Math.random().toString(36).slice(2, 8)}`;\nbuf.latestToken = token;\nbuf.updatedAt = now;\nbuf.senderName = senderName;\nstaticData.queues[threadId] = buf;\n\nreturn [{\n  json: {\n    threadId,\n    token,\n    senderName\n  }\n}];"
+        }
+      },
+      {
+        "id": "a1b2c3d4-0017-4000-8000-000000000017",
+        "name": "Kiểm tra lượt cuối & Gộp tin",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          480,
+          208
+        ],
+        "parameters": {
+          "jsCode": "const item = $input.first().json;\nconst threadId = String(item.threadId || '');\nconst token = String(item.token || '');\n\nconst staticData = $getWorkflowStaticData('global');\nconst buf = staticData.queues?.[threadId];\n\nif (!buf || buf.latestToken !== token) {\n  return [{\n    json: {\n      shouldProcess: false,\n      threadId,\n      chatInput: '',\n      imageUrl: '',\n      hasUserImage: false,\n      senderName: item.senderName || 'Khách'\n    }\n  }];\n}\n\nconst combinedText = buf.messages.join(' ').replace(/\\s{2,}/g, ' ').trim();\nconst senderName = buf.senderName || item.senderName || 'Khách';\nconst imageUrl = buf.imageUrl || '';\nconst hasUserImage = Boolean(buf.hasUserImage && imageUrl);\ndelete staticData.queues[threadId];\n\nreturn [{\n  json: {\n    shouldProcess: true,\n    threadId,\n    chatInput: combinedText,\n    imageUrl,\n    hasUserImage,\n    senderName\n  }\n}];"
+        }
+      },
+      {
+        "id": "a1b2c3d4-0018-4000-8000-000000000018",
+        "name": "Có phải lượt cuối?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          720,
+          208
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": false,
+              "leftValue": "",
+              "typeValidation": "loose",
+              "version": 1
+            },
+            "conditions": [
+              {
+                "id": "cond-is-latest",
+                "leftValue": "={{ $json.shouldProcess }}",
+                "rightValue": true,
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "a1b2c3d4-0022-4000-8000-000000000022",
+        "name": "Có ảnh khách gửi?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          960,
+          208
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": false,
+              "leftValue": "",
+              "typeValidation": "loose",
+              "version": 1
+            },
+            "conditions": [
+              {
+                "id": "cond-user-image",
+                "leftValue": "={{ $json.hasUserImage }}",
+                "rightValue": true,
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "a1b2c3d4-0023-4000-8000-000000000023",
+        "name": "Tải ảnh khách gửi",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          1200,
+          -16
+        ],
+        "parameters": {
+          "url": "={{ $json.imageUrl }}",
+          "options": {
+            "response": {
+              "response": {
+                "responseFormat": "file"
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "a1b2c3d4-0024-4000-8000-000000000024",
+        "name": "Gemini Vision (Phân tích ảnh)",
+        "type": "@n8n/n8n-nodes-langchain.googleGemini",
+        "typeVersion": 1,
+        "position": [
+          1440,
+          -16
+        ],
+        "parameters": {
+          "resource": "image",
+          "operation": "analyze",
+          "modelId": {
+            "__rl": true,
+            "value": "models/gemini-3.5-flash-lite",
+            "mode": "list",
+            "cachedResultName": "Gemini 3.5 Flash Lite"
+          },
+          "text": "Phân tích chi tiết trang phục trong ảnh này (loại trang phục, kiểu dáng, màu sắc, chất liệu, họa tiết, nam/nữ, phong cách) bằng tiếng Việt ngắn gọn để đối chiếu tìm mẫu tương tự trong kho Sand Outfit.",
+          "inputType": "binary",
+          "options": {}
+        },
+        "credentials": {
+          "googlePalmApi": {
+            "id": "TeKnt4daVhvEvAKj",
+            "name": "Google Gemini(PaLM) Api account"
+          }
+        }
+      },
+      {
+        "id": "a1b2c3d4-0025-4000-8000-000000000025",
+        "name": "Gộp mô tả ảnh vào chatInput",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          1680,
+          -16
+        ],
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "id": "vision-chat-input",
+                "name": "chatInput",
+                "value": "={{ ($('Có phải lượt cuối?').item.json.chatInput ? $('Có phải lượt cuối?').item.json.chatInput + '\\n' : '') + '[Khách gửi ảnh mẫu trang phục - Phân tích Gemini Vision]: ' + ($json.content?.parts?.[0]?.text || $json.text || $json.output || JSON.stringify($json)) }}",
+                "type": "string"
+              },
+              {
+                "id": "vision-thread-id",
+                "name": "threadId",
+                "value": "={{ $('Có phải lượt cuối?').item.json.threadId }}",
+                "type": "string"
+              },
+              {
+                "id": "vision-sender-name",
+                "name": "senderName",
+                "value": "={{ $('Có phải lượt cuối?').item.json.senderName }}",
+                "type": "string"
+              }
+            ]
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "a1b2c3d4-0026-4000-8000-000000000026",
+        "name": "Kiểm tra Mute & Lệnh /bot on",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          448,
+          208
+        ],
+        "parameters": {
+          "jsCode": "const items = $input.all();\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.mutedThreads) staticData.mutedThreads = {};\nif (!staticData.recentBotReplies) staticData.recentBotReplies = [];\n\nconst now = Date.now();\nconst out = [];\n\nfor (const item of items) {\n  const j = item.json || {};\n  const threadId = String(\n    j.message?.threadId || j.threadId || j.data?.threadId || j.message?.data?.uidFrom || j.uidFrom || j.data?.uidFrom || ''\n  );\n  const isSelf = Boolean(j.message?.isSelf ?? j.isSelf ?? j.data?.isSelf ?? false);\n  const rawText = (\n    typeof j.message?.data?.content === 'object'\n      ? (j.message?.data?.content?.title || '')\n      : (j.message?.data?.content ?? j.text ?? j.data?.content ?? j.content ?? (typeof j.message === 'string' ? j.message : '') ?? '')\n  ).toString().trim();\n\n  // 1. Chặn tin nhắn echo do chính bot vừa gửi (tránh lặp vô hạn)\n  if (isSelf && rawText) {\n    const isBotEcho =\n      rawText.includes('[BOT]') ||\n      staticData.recentBotReplies.some(r => (now - r.ts) < 60000 && r.text === rawText);\n    if (isBotEcho) {\n      continue;\n    }\n  }\n\n  // 2. Nếu tin nhắn là /bot on: Xóa threadId khỏi mutedThreads và dừng luồng ngay lập tức\n  if (rawText.toLowerCase() === '/bot on') {\n    if (threadId) {\n      delete staticData.mutedThreads[threadId];\n      if (staticData.queues) delete staticData.queues[threadId];\n    }\n    continue;\n  }\n\n  // 3. Nếu threadId có trong mutedThreads và tin nhắn không phải /bot on: Dừng luồng ngay lập tức\n  if (threadId && staticData.mutedThreads[threadId]) {\n    continue;\n  }\n\n  out.push({ json: { ...j, _botBlocked: false } });\n}\n\nreturn out;"
+        }
+      },
+      {
+        "id": "a1b2c3d4-0027-4000-8000-000000000027",
+        "name": "Bot đang mở?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2,
+        "position": [
+          -480,
+          200
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": false,
+              "leftValue": "",
+              "typeValidation": "loose",
+              "version": 1
+            },
+            "conditions": [
+              {
+                "id": "cond-bot-not-muted",
+                "leftValue": "={{ $json._botBlocked !== true }}",
+                "rightValue": true,
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true"
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "a1b2c3d4-0028-4000-8000-000000000028",
+        "name": "Khóa bot vĩnh viễn (Mute)",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2520,
+          40
+        ],
+        "parameters": {
+          "jsCode": "const staticData = $getWorkflowStaticData('global');\nif (!staticData.mutedThreads) staticData.mutedThreads = {};\n\nconst lastMsgData = $('Có phải lượt cuối?').first().json;\nconst threadId = String(lastMsgData.threadId || '');\nif (threadId) {\n  staticData.mutedThreads[threadId] = true;\n}\n\nreturn [{\n  json: {\n    threadId,\n    mutedPermanently: Boolean(threadId),\n    senderName: lastMsgData.senderName || 'Khách hàng',\n    chatInput: lastMsgData.chatInput || ''\n  }\n}];"
+        }
+      },
+      {
+        "id": "a1b2c3d4-0030-4000-8000-000000000030",
+        "name": "Soạn thông báo nhân viên",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          2780,
+          40
+        ],
+        "parameters": {
+          "jsCode": "const lastMsgData = $('Có phải lượt cuối?').first().json;\nconst triggerMsg = $('Zalo Message Trigger').first().json;\n\nconst customerName = lastMsgData.senderName || 'Khách hàng';\nconst customerQuestion = lastMsgData.chatInput || '';\nconst customerThreadId = lastMsgData.threadId || '';\nconst msgType = triggerMsg.message?.type ?? 0;\n\n// Thay bằng threadId nhóm/tài khoản nhân viên điều phối khi chạy thật (hiện mặc định gửi vào chính threadId đang test)\nconst staffThreadId = customerThreadId;\n\nconst staffMessage = [\n  '[BOT] 🔔 BÀN GIAO NHÂN VIÊN (SILENT HANDOFF)',\n  `• Khách hàng: ${customerName}`,\n  `• Tin nhắn khách gửi: ${customerQuestion}`,\n  `• Thread ID: ${customerThreadId}`\n].join('\\n');\n\nreturn [{\n  json: {\n    staffThreadId,\n    msgType,\n    staffMessage\n  }\n}];"
+        }
+      },
+      {
+        "id": "a1b2c3d4-0031-4000-8000-000000000031",
+        "name": "Gửi thông báo nhân viên (Zalo)",
+        "type": "n8n-nodes-mtai-zalo-test-trial.zaloSendMessage",
+        "typeVersion": 4,
+        "position": [
+          3040,
+          40
+        ],
+        "parameters": {
+          "threadId": "={{ $json.staffThreadId }}",
+          "type": "={{ $json.msgType }}",
+          "message": "={{ $json.staffMessage }}",
+          "quote": {},
+          "mentions": {}
+        },
+        "credentials": {
+          "zaloApi": {
+            "id": "YEpc4520dtUx0Ges",
+            "name": "Zalo Credentials account"
+          }
+        }
+      },
+      {
+        "id": "a1b2c3d4-0032-4000-8000-000000000032",
+        "name": "Đọc Skill & Data Công Ty",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1456,
+          208
+        ],
+        "parameters": {
+          "jsCode": "const fs = require('fs');\nconst items = $input.all();\n\nlet skillMd = '';\nlet dataCompanyMd = '';\ntry {\n  skillMd = fs.readFileSync('/home/node/.n8n/skill.md', 'utf8').trim();\n} catch (e) {\n  skillMd = 'Không đọc được file /home/node/.n8n/skill.md: ' + e.message;\n}\ntry {\n  dataCompanyMd = fs.readFileSync('/home/node/.n8n/data_company.md', 'utf8').trim();\n} catch (e) {\n  dataCompanyMd = 'Không đọc được file /home/node/.n8n/data_company.md: ' + e.message;\n}\n\nreturn items.map(item => ({\n  json: {\n    ...item.json,\n    skillMd,\n    dataCompanyMd\n  }\n}));"
+        }
+      },
+      {
+        "id": "e6965d6f-2523-4ed6-8155-e80f0ae8b17c",
+        "name": "Đọc File Sản Phẩm Clean",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1632,
+          208
+        ],
+        "parameters": {
+          "jsCode": "const fs = require('fs');\nconst items = $input.all();\n\nlet productsList = [];\nlet productsLoadError = '';\ntry {\n  const raw = fs.readFileSync('/home/node/.n8n/sandoutfit_products_clean.json', 'utf8');\n  const parsed = JSON.parse(raw);\n  if (Array.isArray(parsed)) productsList = parsed;\n} catch (e) {\n  productsLoadError = 'Không đọc được file /home/node/.n8n/sandoutfit_products_clean.json: ' + e.message;\n}\n\nreturn items.map(item => ({\n  json: {\n    ...item.json,\n    productsList,\n    productsLoadError\n  }\n}));"
+        }
+      },
+      {
+        "id": "c04f4275-55ad-4d2e-8f28-30c354afc856",
+        "name": "Lọc Sản Phẩm Thông Minh (Pre-filter)",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1808,
+          208
+        ],
+        "parameters": {
+          "jsCode": "const items = $input.all();\n\nfunction normVi(s) {\n  return String(s || '')\n    .normalize('NFD')\n    .replace(/[\\u0300-\\u036f]/g, '')\n    .replace(/[đĐ]/g, 'd')\n    .toLowerCase()\n    .trim();\n}\n\nconst CLOTHING_TYPES = [\n  'tứ thân', 'bà ba', 'áo dài', 'yếm', 'vest', 'hiện đại', 'múa', 'cổ trang',\n  'dân tộc', 'hanbok', 'kimono', 'sườn xám', 'cosplay', 'váy', 'đầm',\n  'áo khoác', 'jumpsuit', 'hầu đồng', 'chú hề', 'noel', 'tết', 'dạ hội',\n  'công sở', 'thể thao', 'học sinh', 'lính', 'bác sĩ', 'phù thủy', 'công chúa',\n  'hoàng tử', 'nữ hoàng', 'outfit', 'sơ mi', 'chân váy', 'boot', 'giày',\n  'nón', 'mấn', 'quạt', 'phụ kiện', 'hiphop', 'kpop', 'nhảy', 'biểu diễn',\n  'văn nghệ', 'cô dâu', 'chú rể', 'hán phục', 'việt phục', 'nhật bình',\n  'áo tấc', 'ngũ thân', 'giao lĩnh', 'thủy thủ', 'cao bồi', 'cướp biển',\n  'siêu nhân', 'công an', 'bộ đội', 'yukata', 'tây tạng', 'ấn độ', 'thái lan'\n];\n\nconst COLORS = [\n  'xanh dương', 'xanh lá', 'xanh ngọc', 'xanh coban', 'xanh rêu', 'xanh đen',\n  'xanh than', 'xanh pastel', 'vàng đồng', 'ánh kim', 'rượu vang', 'bã trầu',\n  'đỏ', 'trắng', 'đen', 'xanh', 'vàng', 'hồng', 'tím', 'cam', 'nâu', 'bạc',\n  'xám', 'ghi', 'kem', 'be', 'nude', 'đô'\n];\n\nconst STOPWORDS = new Set([\n  'shop', 'cho', 'em', 'minh', 'ban', 'anh', 'chi', 'co', 'khong', 'ko', 'k',\n  'a', 'nha', 'nhe', 'voi', 'mau', 'nao', 'do', 'thue', 'mua', 'gia', 'bao',\n  'nhieu', 'xem', 'gui', 'anh', 'hinh', 'can', 'tim', 'muon', 'lay', 'ngay',\n  'bo', 'cai', 'chiec', 'loai', 'kieu', 'trang', 'phuc', 'mac', 'di', 'the',\n  'duoc', 'khach', 'hoi', 've', 'cua', 'tu', 'van', 'giup', 'nhe', 'ne'\n]);\n\nfunction buildFullUrl(u) {\n  const s = String(u || '').trim();\n  if (!s) return '';\n  if (/^https?:\\/\\//i.test(s)) return s;\n  return 'https://sandoutfit.com/products/' + s.replace(/^\\/?(products\\/)?/, '');\n}\n\nfunction buildFullImg(i) {\n  let s = String(i || '').trim();\n  if (!s) return '';\n  if (s.startsWith('//')) s = 'https:' + s;\n  else if (s.startsWith('http://')) s = 'https://' + s.slice(7);\n  else if (!/^https?:\\/\\//i.test(s)) {\n    s = 'https://cdn.hstatic.net/products/200000774833/' + s.replace(/^\\/+/, '');\n  }\n  return s.replace(/ /g, '%20');\n}\n\nfunction matchKeywords(rawText, normText, dict) {\n  const found = [];\n  for (const kw of dict) {\n    const kwNorm = normVi(kw);\n    const re = new RegExp('(^|\\\\s|[,.;:!?/()])' + kwNorm.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&') + '($|\\\\s|[,.;:!?/()])', 'i');\n    if (rawText.includes(kw) || re.test(normText)) {\n      if (!found.some(f => f !== kw && normVi(f).includes(kwNorm))) {\n        found.push(kw);\n      }\n    }\n  }\n  return found;\n}\n\nreturn items.map(item => {\n  const { productsList, ...restJson } = item.json;\n  const list = Array.isArray(productsList) ? productsList : [];\n  const chatRaw = String(restJson.chatInput || '').toLowerCase();\n  const chatNorm = normVi(chatRaw);\n\n  const detectedTypes = matchKeywords(chatRaw, chatNorm, CLOTHING_TYPES);\n  const detectedColors = matchKeywords(chatRaw, chatNorm, COLORS);\n\n  const usedNormWords = new Set(\n    [...detectedTypes, ...detectedColors].flatMap(k => normVi(k).split(/\\s+/))\n  );\n  const extraKws = chatNorm\n    .replace(/[^\\p{L}\\p{N}\\s]/gu, ' ')\n    .split(/\\s+/)\n    .filter(w => w.length >= 2 && !STOPWORDS.has(w) && !usedNormWords.has(w));\n\n  const scored = [];\n  for (const p of list) {\n    if (!p || !p.n) continue;\n\n    const nRaw = String(p.n || '').toLowerCase();\n    const cRaw = String(p.c || '').toLowerCase();\n    const mRaw = String(p.m || '').toLowerCase();\n\n    const nNorm = normVi(nRaw);\n    const cNorm = normVi(cRaw);\n    const mNorm = normVi(mRaw);\n\n    let typeScore = 0;\n    let colorScore = 0;\n    let extraScore = 0;\n\n    for (const t of detectedTypes) {\n      const tNorm = normVi(t);\n      let hit = false;\n      if (nRaw.includes(t)) { typeScore += 25; hit = true; }\n      else if (nNorm.includes(tNorm)) { typeScore += 18; hit = true; }\n      if (cRaw.includes(t)) { typeScore += 20; hit = true; }\n      else if (cNorm.includes(tNorm)) { typeScore += 14; hit = true; }\n      if (!hit && mNorm.includes(tNorm)) { typeScore += 5; }\n    }\n\n    for (const col of detectedColors) {\n      const colNorm = normVi(col);\n      if (mRaw.includes(col)) { colorScore += 25; }\n      else if (mNorm.includes(colNorm)) { colorScore += 18; }\n      if (nRaw.includes(col)) { colorScore += 15; }\n      else if (nNorm.includes(colNorm)) { colorScore += 10; }\n    }\n\n    for (const kw of extraKws) {\n      if (nNorm.includes(kw)) extraScore += 8;\n      if (cNorm.includes(kw)) extraScore += 5;\n      if (mNorm.includes(kw)) extraScore += 6;\n    }\n\n    const hasType = typeScore > 0;\n    const hasColor = colorScore > 0;\n    let totalScore = typeScore + colorScore + extraScore;\n    if (hasType && hasColor) {\n      totalScore += 60;\n    }\n\n    if (totalScore <= 0) continue;\n\n    scored.push({\n      score: totalScore,\n      n: p.n,\n      c: p.c || '',\n      m: p.m || '',\n      g: p.g || '',\n      full_url: buildFullUrl(p.u),\n      full_img: buildFullImg(p.i)\n    });\n  }\n\n  scored.sort((a, b) => b.score - a.score);\n  const topProducts = scored.slice(0, 12).map(({ score, ...rest }) => rest);\n\n  return {\n    json: {\n      ...restJson,\n      detectedKeywords: {\n        types: detectedTypes,\n        colors: detectedColors,\n        extra: extraKws\n      },\n      matchedCount: scored.length,\n      topProducts,\n      topProductsJson: JSON.stringify(topProducts, null, 2)\n    }\n  };\n});"
+        }
+      },
+      {
+        "id": "2cc7d213-7b04-4cfe-a6af-ff7e17a48d05",
+        "name": "Split Out Ảnh",
+        "type": "n8n-nodes-base.splitOut",
+        "typeVersion": 1,
+        "position": [
+          3248,
+          240
+        ],
+        "parameters": {
+          "fieldToSplitOut": "image_urls",
+          "include": "allOtherFields",
+          "options": {}
+        }
+      },
+      {
+        "id": "b9b0e937-a558-47aa-a44b-5135937c7b2b",
+        "name": "Tải Ảnh Sản Phẩm",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          3440,
+          240
+        ],
+        "parameters": {
+          "url": "={{ $json.image_urls }}",
+          "options": {
+            "response": {
+              "response": {
+                "responseFormat": "file"
+              }
+            }
+          }
+        }
+      }
+    ],
+    "connections": {
+      "Zalo Message Trigger": {
+        "main": [
+          [
+            {
+              "node": "Kiểm tra Mute & Lệnh /bot on",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Lọc tin nhắn khách": {
+        "main": [
+          [
+            {
+              "node": "Bot đang mở?",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "Chuẩn hóa tin nhắn": {
+        "main": [
+          [
+            {
+              "node": "Lưu đệm tin nhắn",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Google Gemini Chat Model": {
+        "ai_languageModel": [
+          [
+            {
+              "node": "AI Agent (Sand Outfit)",
+              "type": "ai_languageModel",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Simple Memory (Theo threadId)": {
+        "ai_memory": [
+          [
+            {
+              "node": "AI Agent (Sand Outfit)",
+              "type": "ai_memory",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "AI Agent (Sand Outfit)": {
+        "main": [
+          [
+            {
+              "node": "Kiểm tra chuyển nhân viên",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Kiểm tra chuyển nhân viên": {
+        "main": [
+          [
+            {
+              "node": "Khóa bot vĩnh viễn (Mute)",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Chuẩn bị tin nhắn tư vấn",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Chuẩn bị tin nhắn tư vấn": {
+        "main": [
+          [
+            {
+              "node": "Tách ảnh sản phẩm",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Wait 5s (Gom tin nhắn)": {
+        "main": [
+          [
+            {
+              "node": "Kiểm tra lượt cuối & Gộp tin",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Gửi tin nhắn Zalo": {
+        "main": [
+          []
+        ]
+      },
+      "Tách ảnh sản phẩm": {
+        "main": [
+          [
+            {
+              "node": "Gửi tin nhắn Zalo",
+              "type": "main",
+              "index": 0
+            },
+            {
+              "node": "Có ảnh đính kèm?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Có ảnh đính kèm?": {
+        "main": [
+          [
+            {
+              "node": "Split Out Ảnh",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "Lưu đệm tin nhắn": {
+        "main": [
+          [
+            {
+              "node": "Wait 5s (Gom tin nhắn)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Kiểm tra lượt cuối & Gộp tin": {
+        "main": [
+          [
+            {
+              "node": "Có phải lượt cuối?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Có phải lượt cuối?": {
+        "main": [
+          [
+            {
+              "node": "Có ảnh khách gửi?",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "Gửi ảnh Zalo": {
+        "main": [
+          []
+        ]
+      },
+      "Có ảnh khách gửi?": {
+        "main": [
+          [
+            {
+              "node": "Tải ảnh khách gửi",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Đọc Skill & Data Công Ty",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Tải ảnh khách gửi": {
+        "main": [
+          [
+            {
+              "node": "Gemini Vision (Phân tích ảnh)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Gemini Vision (Phân tích ảnh)": {
+        "main": [
+          [
+            {
+              "node": "Gộp mô tả ảnh vào chatInput",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Gộp mô tả ảnh vào chatInput": {
+        "main": [
+          [
+            {
+              "node": "Đọc Skill & Data Công Ty",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Kiểm tra Mute & Lệnh /bot on": {
+        "main": [
+          [
+            {
+              "node": "Lọc tin nhắn khách",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Bot đang mở?": {
+        "main": [
+          [
+            {
+              "node": "Chuẩn hóa tin nhắn",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          []
+        ]
+      },
+      "Soạn thông báo nhân viên": {
+        "main": [
+          [
+            {
+              "node": "Gửi thông báo nhân viên (Zalo)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Đọc Skill & Data Công Ty": {
+        "main": [
+          [
+            {
+              "node": "Đọc File Sản Phẩm Clean",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Khóa bot vĩnh viễn (Mute)": {
+        "main": [
+          [
+            {
+              "node": "Soạn thông báo nhân viên",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Đọc File Sản Phẩm Clean": {
+        "main": [
+          [
+            {
+              "node": "Lọc Sản Phẩm Thông Minh (Pre-filter)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Lọc Sản Phẩm Thông Minh (Pre-filter)": {
+        "main": [
+          [
+            {
+              "node": "AI Agent (Sand Outfit)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Split Out Ảnh": {
+        "main": [
+          [
+            {
+              "node": "Tải Ảnh Sản Phẩm",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Tải Ảnh Sản Phẩm": {
+        "main": [
+          [
+            {
+              "node": "Gửi ảnh Zalo",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "nodeGroups": [],
+    "authors": "SandOutfit 01",
+    "name": null,
+    "description": null,
+    "autosaved": false,
+    "createdAt": "2026-12-02T11:59:20.570Z",
+    "updatedAt": "2026-12-02T11:59:20.570Z",
+    "workflowPublishHistory": [
+      {
+        "id": 77,
+        "workflowId": "6PEiphNBz0R5KBYK",
+        "versionId": "44682dff-ec50-4963-a939-c7a2ccbbe3eb",
+        "event": "activated",
+        "userId": "e1b0586c-8960-43b3-99b4-f92cb10cd516",
+        "createdAt": "2026-12-02T11:59:20.845Z"
+      },
+      {
+        "id": 78,
+        "workflowId": "6PEiphNBz0R5KBYK",
+        "versionId": "44682dff-ec50-4963-a939-c7a2ccbbe3eb",
+        "event": "deactivated",
+        "userId": "e1b0586c-8960-43b3-99b4-f92cb10cd516",
+        "createdAt": "2026-12-02T11:59:21.005Z"
+      },
+      {
+        "id": 79,
+        "workflowId": "6PEiphNBz0R5KBYK",
+        "versionId": "44682dff-ec50-4963-a939-c7a2ccbbe3eb",
+        "event": "activated",
+        "userId": "e1b0586c-8960-43b3-99b4-f92cb10cd516",
+        "createdAt": "2026-12-02T11:59:21.635Z"
+      }
+    ]
+  },
+  "parentFolder": null
+}

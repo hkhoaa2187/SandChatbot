@@ -110,8 +110,34 @@ function makeShortPrice(p) {
     if (p.p_max && p.p_max > p.p && p.p_max <= p.p * 8) return `${p.p}k (set ${p.p_max}k)`;
     return `${p.p}k`;
   }
+  if (p && typeof p.buy === 'number' && p.buy > 0) {
+    return `bán ${p.buy}k`;
+  }
   const m = String(p?.g || '').match(/(\d+)\s*k\b/i);
   return m ? `${m[1]}k` : 'liên hệ';
+}
+
+function toFullImageUrl(imgPath) {
+  const s = String(imgPath || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  return `https://cdn.hstatic.net/products/200000774833/${s.replace(/^\/+/, '')}`;
+}
+
+function toFullProductUrl(u) {
+  const s = String(u || '').trim();
+  if (!s) return 'https://sandoutfit.com';
+  if (/^https?:\/\//i.test(s)) return s;
+  return `https://sandoutfit.com/products/${s.replace(/^\/+/, '')}`;
+}
+
+function stripDiacriticsForSearch(s) {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase();
 }
 
 function runN8nCode(rawCode, { items, nodeMap = {}, envOverrides = {} }) {
@@ -894,7 +920,7 @@ async function handleTurn(payload) {
     mutedInfo: staticStore.mutedThreads?.[threadId] || null
   }, { supabase: supabaseCfg });
 
-  const showPickButtons = preJson.queryMode === 'RAG_TOP5' && (!preJson.fastPathReply || preJson.fastPathType === 'PAGINATION_NEXT' || preJson.fastPathType === 'SIMILAR_FROM_MEMORY');
+  const showPickButtons = preJson.queryMode === 'RAG_TOP5' && (!preJson.fastPathReply || preJson.fastPathType === 'PAGINATION_NEXT' || preJson.fastPathType === 'SIMILAR_FROM_MEMORY' || preJson.fastPathType === 'ACCESSORY_CROSS_SELL');
   const topKButtons = showPickButtons
     ? [
         ...(preJson.top5Products || []).slice(0, 4).map((p, idx) => ({
@@ -968,12 +994,15 @@ function resetState(threadId) {
 }
 
 const server = http.createServer(async (req, res) => {
-  if (req.method === 'GET' && req.url === '/') {
+  const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+  const pathname = reqUrl.pathname;
+
+  if (req.method === 'GET' && pathname === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(fs.readFileSync(HTML_PATH, 'utf8'));
     return;
   }
-  if (req.method === 'GET' && req.url === '/api/info') {
+  if (req.method === 'GET' && pathname === '/api/info') {
     const artifacts = loadWorkflowArtifacts();
     const memInfo = getMemoryStatus({ supabaseUrl: ENV_SUPABASE_URL, supabaseKey: ENV_SUPABASE_KEY });
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -990,7 +1019,112 @@ const server = http.createServer(async (req, res) => {
     }));
     return;
   }
-  if (req.method === 'POST' && req.url === '/api/supabase/test') {
+  if (req.method === 'GET' && pathname === '/api/health') {
+    const artifacts = loadWorkflowArtifacts();
+    const memInfo = getMemoryStatus({ supabaseUrl: ENV_SUPABASE_URL, supabaseKey: ENV_SUPABASE_KEY });
+    let vsOk = false;
+    let vsCount = 0;
+    try {
+      const r = await fetch(`${VISUAL_URL}/health`, { signal: AbortSignal.timeout(1200) });
+      if (r.ok) {
+        const d = await r.json();
+        vsOk = Boolean(d?.ok);
+        vsCount = Number(d?.count || d?.products || 0);
+      }
+    } catch {}
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({
+      ok: true,
+      port: PORT,
+      uptimeSec: Math.round(process.uptime()),
+      visualSearch: { url: VISUAL_URL, ok: vsOk, indexedCount: vsCount },
+      memory: { backend: memInfo.backend, storedMessages: memInfo.storedMessages, handoffs: memInfo.handoffs },
+      catalog: { productsCount: artifacts.productsList.length, collectionsCount: artifacts.collectionsMap.length },
+      metrics: simulatorMetrics
+    }));
+    return;
+  }
+  if (req.method === 'GET' && pathname === '/api/catalog') {
+    const artifacts = loadWorkflowArtifacts();
+    const q = String(reqUrl.searchParams.get('q') || '').trim();
+    const qNorm = stripDiacriticsForSearch(q);
+    const categoryFilter = String(reqUrl.searchParams.get('category') || '').trim();
+    const catNorm = stripDiacriticsForSearch(categoryFilter);
+    const maxPrice = Number(reqUrl.searchParams.get('maxPrice') || 0);
+    const limit = Math.min(Math.max(Number(reqUrl.searchParams.get('limit') || 24), 1), 60);
+    const offset = Math.max(Number(reqUrl.searchParams.get('offset') || 0), 0);
+
+    const catCounts = {};
+    for (const p of artifacts.productsList) {
+      const c = String(p.c || '').trim();
+      if (c) catCounts[c] = (catCounts[c] || 0) + 1;
+    }
+    const categories = Object.entries(catCounts)
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => ({ name, count }));
+
+    const filtered = artifacts.productsList.filter((p) => {
+      if (catNorm && !stripDiacriticsForSearch(p.c || '').includes(catNorm)) return false;
+      if (maxPrice > 0) {
+        const effPrice = (typeof p.p === 'number' && p.p > 0) ? p.p : (Number(p.buy) || 0);
+        if (effPrice <= 0 || effPrice > maxPrice) return false;
+      }
+      if (qNorm) {
+        const hay = stripDiacriticsForSearch(`${p.sku || ''} ${p.n || ''} ${p.c || ''} ${p.m || ''} ${p.t || ''}`);
+        const words = qNorm.split(/\s+/).filter(Boolean);
+        for (const w of words) {
+          if (!hay.includes(w)) return false;
+        }
+      }
+      return true;
+    });
+
+    const slice = filtered.slice(offset, offset + limit).map((p) => ({
+      id: p.id || '',
+      sku: p.sku || '',
+      name: p.n || '',
+      shortName: makeShortName(p.n, 50),
+      category: p.c || '',
+      color: p.m || '',
+      rentPrice: Number(p.p || 0),
+      setPrice: Number(p.p_max || 0),
+      buyPrice: Number(p.buy || 0),
+      shortPrice: makeShortPrice(p),
+      avail: p.avail !== false,
+      imageUrl: toFullImageUrl(Array.isArray(p.imgs) ? p.imgs[0] : ''),
+      productUrl: toFullProductUrl(p.u)
+    }));
+
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ total: filtered.length, offset, limit, categories, items: slice }));
+    return;
+  }
+  if (req.method === 'GET' && pathname === '/api/export-logs') {
+    const memInfo = getMemoryStatus({ supabaseUrl: ENV_SUPABASE_URL, supabaseKey: ENV_SUPABASE_KEY });
+    const safeSessions = Object.entries(chatHistories).map(([tid, msgs]) => ({
+      threadId: tid,
+      muted: Boolean(staticStore.mutedThreads?.[tid]),
+      messages: Array.isArray(msgs) ? msgs.map((m) => ({
+        role: m.role,
+        text: String(m.text || '').slice(0, 1500)
+      })) : []
+    }));
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      simulatorPort: PORT,
+      metrics: simulatorMetrics,
+      memory: { backend: memInfo.backend, storedMessages: memInfo.storedMessages, handoffs: memInfo.handoffs },
+      sessions: safeSessions,
+      handoffLogs: listHandoffs(50)
+    };
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="sandoutfit_qa_logs.json"'
+    });
+    res.end(JSON.stringify(payload, null, 2));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/supabase/test') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', async () => {
@@ -1005,7 +1139,7 @@ const server = http.createServer(async (req, res) => {
     });
     return;
   }
-  if (req.method === 'POST' && req.url === '/api/reset') {
+  if (req.method === 'POST' && pathname === '/api/reset') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
@@ -1017,7 +1151,7 @@ const server = http.createServer(async (req, res) => {
     });
     return;
   }
-  if (req.method === 'POST' && req.url === '/api/chat') {
+  if (req.method === 'POST' && pathname === '/api/chat') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', async () => {

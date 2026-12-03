@@ -1,0 +1,465 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+
+const require = createRequire(import.meta.url);
+const WORKSPACE = process.cwd();
+const TEMP_STATE = path.join(WORKSPACE, 'bot_state_verify_tmp.json');
+
+try {
+  // 1. Validate workflow JSON & graph integrity (single clean source, no bloated activeVersion)
+  const wf = JSON.parse(fs.readFileSync(path.join(WORKSPACE, 'sandoutfit_zalo_chatbot.json'), 'utf8'));
+  const nodeNames = new Set(wf.nodes.map((n) => n.name));
+  assert.equal('activeVersion' in wf, false, 'Bloated duplicate activeVersion should be removed');
+  assert.equal(wf.nodes.length, 33);
+  const visNode = wf.nodes.find((n) => n.name === 'Gemini Vision (Phân tích ảnh)');
+  const llmNode = wf.nodes.find((n) => n.name === 'Google Gemini Chat Model');
+  assert.equal(visNode.parameters.modelId.value, 'models/gemini-3.5-flash-lite');
+  assert.equal(llmNode.parameters.modelName, 'models/gemini-3.5-flash-lite');
+
+  for (const [src, connObj] of Object.entries(wf.connections)) {
+    assert.ok(nodeNames.has(src), `Missing source node: ${src}`);
+    for (const branches of Object.values(connObj)) {
+      for (const branch of branches) {
+        for (const edge of branch) {
+          assert.ok(nodeNames.has(edge.node), `Missing target node: ${edge.node} from ${src}`);
+        }
+      }
+    }
+  }
+
+  const rawWfStr = JSON.stringify(wf);
+  assert.ok(!/\b557990\d{12,16}\b/.test(rawWfStr), 'Hardcoded test threadId still present!');
+  assert.ok(!rawWfStr.includes('staffThreadId = customerThreadId'), 'Dangerous staffThreadId fallback still present!');
+  assert.ok(!/@gmail\.com/i.test(rawWfStr), 'Personal email still in workflow JSON!');
+  console.log('[PASS] 1. Workflow JSON & 33-node graph integrity');
+
+  // 2. Validate collections_map, rag_attributes_taxonomy, sandoutfit_rag_index
+  const cols = JSON.parse(fs.readFileSync(path.join(WORKSPACE, 'collections_map.json'), 'utf8'));
+  const taxonomy = JSON.parse(fs.readFileSync(path.join(WORKSPACE, 'rag_attributes_taxonomy.json'), 'utf8'));
+  const ragIndex = JSON.parse(fs.readFileSync(path.join(WORKSPACE, 'sandoutfit_rag_index.json'), 'utf8'));
+  assert.ok(Array.isArray(cols) && cols.length >= 230);
+  for (const c of cols) assert.ok(c.url.startsWith('https://sandoutfit.com/collections/'));
+  assert.ok(taxonomy.categories_tree?.length >= 9);
+  assert.ok(ragIndex.length >= 5500);
+  console.log(`[PASS] 2. RAG data valid (${cols.length} collections, ${taxonomy.categories_tree.length} groups, ${ragIndex.length} indexed products)`);
+
+  const getNode = (name) => wf.nodes.find((n) => n.name === name);
+  const skillMd = fs.readFileSync(path.join(WORKSPACE, 'skill.md'), 'utf8');
+  const dataCompanyMd = fs.readFileSync(path.join(WORKSPACE, 'data_company.md'), 'utf8');
+  const staticStore = { mutedThreads: {}, queues: {}, recentBotReplies: {}, lastTopK: {}, pendingHandoff: {} };
+
+  function runCode(nodeName, { items, nodeMap = {}, envOverrides = {} }) {
+    const rawCode = getNode(nodeName).parameters.jsCode.replaceAll('/home/node/.n8n/bot_state.json', TEMP_STATE.replace(/\\/g, '/'));
+    const saved = {};
+    for (const [k, v] of Object.entries(envOverrides)) {
+      saved[k] = process.env[k];
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    try {
+      const fn = new Function('require', '$input', '$', '$getWorkflowStaticData', '$json', 'process', rawCode);
+      return fn(
+        require,
+        { all: () => items, first: () => items[0] },
+        (n) => ({ first: () => ({ json: nodeMap[n] ?? {} }), item: { json: nodeMap[n] ?? {} } }),
+        () => staticStore,
+        items[0]?.json || {},
+        process
+      );
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  }
+
+  function runPrefilter(chatInput, threadId = 'test-1') {
+    return runCode('Lọc Sản Phẩm Thông Minh (Pre-filter)', {
+      items: [{
+        json: {
+          threadId,
+          chatInput,
+          hasUserImage: false,
+          skillMd,
+          dataCompanyMd,
+          productsList: ragIndex,
+          collectionsMap: cols,
+          ragTaxonomy: taxonomy
+        }
+      }]
+    })[0].json;
+  }
+
+  // 3. "Dạ bên shop có tứ thân không ạ" -> GENERAL_CATEGORY
+  const r3 = runPrefilter('Dạ bên shop có tứ thân không ạ');
+  assert.equal(r3.queryMode, 'GENERAL_CATEGORY');
+  assert.equal(r3.matchedCollections[0].url, 'https://sandoutfit.com/collections/cho-thue-trang-phuc-ao-tu-than-vay-yem');
+  console.log('[PASS] 3. "Dạ bên shop có tứ thân không ạ" -> GENERAL_CATEGORY');
+
+  // 4. "shop co do tu than ko" -> GENERAL_CATEGORY, colors: []
+  const r4 = runPrefilter('shop co do tu than ko');
+  assert.equal(r4.queryMode, 'GENERAL_CATEGORY');
+  assert.deepEqual(r4.detectedKeywords.colors, []);
+  console.log('[PASS] 4. "shop co do tu than ko" -> no false red color');
+
+  // 5. "đồ cho bé 5 tuổi" -> colors: [], detects trẻ em / bé
+  const r5 = runPrefilter('đồ cho bé 5 tuổi');
+  assert.deepEqual(r5.detectedKeywords.colors, []);
+  assert.ok(r5.detectedKeywords.genders.includes('bé'));
+  console.log('[PASS] 5. "đồ cho bé 5 tuổi" -> no false beige color');
+
+  // 6. "áo dài có kèm nón không" -> colors: []
+  const r6 = runPrefilter('áo dài có kèm nón không');
+  assert.deepEqual(r6.detectedKeywords.colors, []);
+  console.log('[PASS] 6. "áo dài có kèm nón không" -> no false cream color');
+
+  // 7. "có bà ba đỏ không" -> RAG_TOP5, matchedCount >= 20, clean priceRange, 4 items
+  const r7 = runPrefilter('có bà ba đỏ không', 'thread-topk');
+  assert.equal(r7.queryMode, 'RAG_TOP5');
+  assert.ok(r7.matchedCount >= 20, `Expected >=20, got ${r7.matchedCount}`);
+  assert.match(r7.priceRange, /^(50|60)k - 300k$/, `Unexpected priceRange: ${r7.priceRange}`);
+  assert.equal(r7.top5Products.length, 4);
+  console.log(`[PASS] 7. "có bà ba đỏ không" -> RAG_TOP5 (${r7.matchedCount} SP, range ${r7.priceRange})`);
+
+  // 8. "bà ba đỏ dưới 150k" -> all matched products <= 150k
+  const r8 = runPrefilter('bà ba đỏ dưới 150k', 'thread-price');
+  assert.equal(r8.queryMode, 'RAG_TOP5');
+  assert.ok(r8.topProducts.length > 0);
+  for (const p of r8.topProducts) {
+    assert.ok(p.p <= 150, `Expected price <= 150k, got ${p.p}k for ${p.n}`);
+  }
+  console.log(`[PASS] 8. "bà ba đỏ dưới 150k" -> filtered <=150k (${r8.matchedCount} SP)`);
+
+  // 9. Pick "2" from lastTopK -> fastPathReply === true, matches item #2
+  const expectedItem2 = r7.top5Products[1];
+  const r9 = runPrefilter('2', 'thread-topk');
+  assert.equal(r9.fastPathReply, true);
+  assert.equal(r9.fastPathType, 'PICK_TOPK');
+  const parsed9 = JSON.parse(r9.fastPathOutput);
+  assert.ok(parsed9.message.includes(expectedItem2.full_url));
+  assert.ok(parsed9.image_urls.length >= 1);
+  console.log(`[PASS] 9. Pick "2" -> Fast-Path returned ${expectedItem2.n}`);
+
+  // 10. Reverse lookup by product link -> fastPathReply === true
+  const r10 = runPrefilter('https://sandoutfit.com/products/tbn0401-ba-ba-nhung-kim-sa-do', 'thread-url');
+  assert.equal(r10.fastPathReply, true);
+  assert.equal(r10.fastPathType, 'PRODUCT_URL_LOOKUP');
+  const parsed10 = JSON.parse(r10.fastPathOutput);
+  assert.ok(parsed10.message.includes('Bà Ba Nhung Kim Sa - Đỏ'));
+  assert.ok(parsed10.message.includes('300k'));
+  assert.ok(parsed10.image_urls.length >= 1);
+  console.log('[PASS] 10. Reverse URL lookup -> Fast-Path returned TBN0401 (300k + image)');
+
+  // 11. "Mua áo bà ba đỏ lụa thì giá cả sao shop" -> pure red silk TBL0403, TBL0406 in top 3; TBK1004 in topProducts
+  const r11 = runPrefilter('Mua áo bà ba đỏ lụa thì giá cả sao shop');
+  assert.ok(r11.matchedCount >= 3);
+  const top3Names11 = r11.topProducts.slice(0, 3).map((p) => p.n).join(' | ');
+  const allNames11 = r11.topProducts.map((p) => p.n).join(' | ');
+  assert.ok(top3Names11.includes('TBL0403'));
+  assert.ok(top3Names11.includes('TBL0406'));
+  assert.ok(allNames11.includes('TBK1004'));
+  console.log(`[PASS] 11. "Mua áo bà ba đỏ lụa..." -> pure red silk top (TBL0403, TBL0406), total ${r11.matchedCount} matched`);
+
+  // 12. "mã TBL0403 giá sao" -> SPECIFIC_EXACT, top 1 TBL0403
+  const r12 = runPrefilter('mã TBL0403 giá sao');
+  assert.equal(r12.queryMode, 'SPECIFIC_EXACT');
+  assert.ok(r12.topProducts[0].n.includes('TBL0403'));
+  console.log('[PASS] 12. "mã TBL0403 giá sao" -> SPECIFIC_EXACT top 1 TBL0403');
+
+  // 13. "địa chỉ shop ở đâu" -> POLICY_OR_CHAT
+  const r13 = runPrefilter('địa chỉ shop ở đâu');
+  assert.equal(r13.queryMode, 'POLICY_OR_CHAT');
+  console.log('[PASS] 13. "địa chỉ shop ở đâu" -> POLICY_OR_CHAT');
+
+  // 14. "dân tộc h mông nữ" -> 100% H'Mông (no Chăm / Ê Đê)
+  const rHmong = runPrefilter('dân tộc h mông nữ');
+  assert.equal(rHmong.queryMode, 'RAG_TOP5');
+  assert.equal(rHmong.top5Products.length, 4);
+  for (const p of rHmong.top5Products) {
+    const normName = p.n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’‘\-_/]/g, ' ');
+    assert.ok(normName.includes('h mong'), `Expected H'Mông in page 1, got: ${p.n}`);
+  }
+  console.log('[PASS] 14. "dân tộc h mông nữ" -> 100% H\'Mông in 4-item page');
+
+  // 15. Image search relaxation (e.g., Vision guesses "cotton" on red ba ba) + strict female gender exclusion
+  const rImgRelax = runCode('Lọc Sản Phẩm Thông Minh (Pre-filter)', {
+    items: [{
+      json: {
+        threadId: 'img-relax',
+        chatInput: 'tìm cho tôi mẫu này đi',
+        rawUserText: 'tìm cho tôi mẫu này đi',
+        visionKeywords: 'áo bà ba nữ đỏ cotton',
+        hasUserImage: true,
+        skillMd,
+        dataCompanyMd,
+        productsList: ragIndex,
+        collectionsMap: cols,
+        ragTaxonomy: taxonomy
+      }
+    }]
+  })[0].json;
+  assert.ok(rImgRelax.matchedCount >= 5, `Expected >=5 relaxed ba ba do nu matches, got ${rImgRelax.matchedCount}`);
+  assert.ok(rImgRelax.top5Products.some((p) => p.n.toLowerCase().includes('bà ba')));
+  for (const p of rImgRelax.top5Products) {
+    const maleOnly = p.gen.includes('nam') && !p.gen.includes('nữ');
+    assert.equal(maleOnly, false, `Male-only outfit leaked into female search: ${p.n}`);
+  }
+  console.log(`[PASS] 15. Image search relaxation & strict female gender -> ${rImgRelax.matchedCount} female matches (0 male leaks)`);
+
+  // 16. Echo Guard & Tách ảnh sản phẩm (hasImage flag required by n8n Có ảnh đính kèm? node)
+  const botMsg = 'dạ áo bà ba lụa đỏ bên em có giá thuê từ 60k đến 80k một bộ nha bạn';
+  const parseOutWithImg = runCode('Tách ảnh sản phẩm', {
+    items: [{ json: { threadId: 'cust-123', replyText: JSON.stringify({ message: botMsg, image_urls: [r11.topProducts[0].full_img] }) } }],
+    nodeMap: {
+      'Lọc Sản Phẩm Thông Minh (Pre-filter)': r11,
+      'Zalo Message Trigger': { message: { type: 0 } },
+      'Chuẩn hóa tin nhắn': { threadId: 'cust-123' }
+    }
+  });
+  assert.equal(parseOutWithImg[0].json.hasImage, true, 'hasImage must be true for n8n Có ảnh đính kèm? branch');
+  const parseOutNoImg = runCode('Tách ảnh sản phẩm', {
+    items: [{ json: { threadId: 'cust-123', replyText: JSON.stringify({ message: botMsg, image_urls: [] }) } }],
+    nodeMap: {
+      'Lọc Sản Phẩm Thông Minh (Pre-filter)': r13,
+      'Zalo Message Trigger': { message: { type: 0 } },
+      'Chuẩn hóa tin nhắn': { threadId: 'cust-123' }
+    }
+  });
+  assert.equal(parseOutNoImg[0].json.hasImage, false, 'hasImage must be false when no images');
+  const echoRes = runCode('Kiểm tra Mute & Lệnh /bot on', {
+    items: [{ json: { message: { threadId: 'cust-123', isSelf: true, data: { content: botMsg } } } }],
+    envOverrides: { TEST_ALLOWED_THREAD_IDS: '' }
+  });
+  assert.equal(echoRes.length, 0);
+  console.log('[PASS] 16. Echo Guard blocked selfListen bot reply');
+
+  // 17. Staff Auto-Mute & /bot on
+  runCode('Kiểm tra Mute & Lệnh /bot on', {
+    items: [{ json: { message: { threadId: 'cust-123', isSelf: true, data: { content: 'chào bạn mình là nhân viên ạ' } } } }],
+    envOverrides: { TEST_ALLOWED_THREAD_IDS: '' }
+  });
+  const blockedCust = runCode('Kiểm tra Mute & Lệnh /bot on', {
+    items: [{ json: { message: { threadId: 'cust-123', isSelf: false, data: { content: 'alo' } } } }],
+    envOverrides: { TEST_ALLOWED_THREAD_IDS: '' }
+  });
+  assert.equal(blockedCust.length, 0);
+  runCode('Kiểm tra Mute & Lệnh /bot on', {
+    items: [{ json: { message: { threadId: 'cust-123', isSelf: true, data: { content: '/bot on' } } } }],
+    envOverrides: { TEST_ALLOWED_THREAD_IDS: '' }
+  });
+  const unmutedCust = runCode('Kiểm tra Mute & Lệnh /bot on', {
+    items: [{ json: { message: { threadId: 'cust-123', isSelf: false, data: { content: 'alo' } } } }],
+    envOverrides: { TEST_ALLOWED_THREAD_IDS: '' }
+  });
+  assert.equal(unmutedCust.length, 1);
+  console.log('[PASS] 17. Staff Auto-Mute & /bot on');
+
+  // 18-26. Zero-Leak Handoff & HTTP test_local.mjs full integration
+  const hEmpty = runCode('Soạn thông báo nhân viên', {
+    items: [{ json: {} }],
+    nodeMap: { 'Có phải lượt cuối?': { threadId: 'cust-123', senderName: 'Khách A', chatInput: 'may 15 bo' } },
+    envOverrides: { STAFF_ZALO_THREAD_ID: '' }
+  });
+  assert.equal(hEmpty[0].json.canNotifyStaff, false);
+  const hSame = runCode('Soạn thông báo nhân viên', {
+    items: [{ json: {} }],
+    nodeMap: { 'Có phải lượt cuối?': { threadId: 'cust-123', senderName: 'Khách A', chatInput: 'may 15 bo' } },
+    envOverrides: { STAFF_ZALO_THREAD_ID: 'cust-123' }
+  });
+  assert.equal(hSame[0].json.canNotifyStaff, false);
+  const hValid = runCode('Soạn thông báo nhân viên', {
+    items: [{ json: {} }],
+    nodeMap: { 'Có phải lượt cuối?': { threadId: 'cust-123', senderName: 'Khách A', chatInput: 'may 15 bo' } },
+    envOverrides: { STAFF_ZALO_THREAD_ID: 'staff-group-888' }
+  });
+  assert.equal(hValid[0].json.canNotifyStaff, true);
+
+  const TEST_PORT = 13456;
+  const BASE_URL = `http://127.0.0.1:${TEST_PORT}`;
+  const proc = spawn(process.execPath, ['--no-warnings', 'test_local.mjs'], {
+    cwd: WORKSPACE,
+    env: { ...process.env, PORT: String(TEST_PORT) },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Server timeout')), 8000);
+    proc.stdout.on('data', (d) => {
+      if (d.toString().includes(String(TEST_PORT))) { clearTimeout(timer); resolve(); }
+    });
+    proc.stderr.on('data', (d) => console.error('SERVER ERR:', d.toString()));
+  });
+
+  const postChat = async (threadId, text, extra = {}) => {
+    const r = await fetch(`${BASE_URL}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threadId, text, engine: 'mock', ...extra })
+    });
+    assert.equal(r.status, 200);
+    return r.json();
+  };
+
+  try {
+    const rGet = await fetch(`${BASE_URL}/`);
+    assert.equal(rGet.status, 200);
+    const html = await rGet.text();
+    assert.ok(html.includes('Sand Outfit • Zalo × AI'));
+    assert.ok(html.includes('openCatalogModal'), 'Catalog explorer button missing in HTML');
+
+    const rInfo = await fetch(`${BASE_URL}/api/info`);
+    assert.equal(rInfo.status, 200);
+    const jInfo = await rInfo.json();
+    assert.ok(jInfo.productsCount >= 5500);
+    assert.ok(jInfo.collectionsCount >= 230);
+    assert.equal('apiKey' in jInfo, false);
+    assert.equal('GEMINI_API_KEY' in jInfo, false);
+
+    // 18. Core simulator flow
+    const jGen = await postChat('http-gen', 'Dạ bên shop có tứ thân không ạ');
+    assert.equal(jGen.status, 'replied');
+    assert.ok(jGen.replyText.includes('cho-thue-trang-phuc-ao-tu-than-vay-yem'));
+
+    const j1 = await postChat('http-rag', 'có bà ba đỏ không');
+    assert.equal(j1.status, 'replied');
+    assert.equal(j1.imageUrls.length, 4);
+    assert.equal(j1.topKButtons.length, 5);
+    assert.equal(j1.debug.queryMode, 'RAG_TOP5');
+
+    const jNext = await postChat('http-rag', 'xem thêm');
+    assert.equal(jNext.status, 'replied');
+    assert.equal(jNext.debug.fastPathType, 'PAGINATION_NEXT');
+    assert.equal(jNext.imageUrls.length, 4);
+    assert.notDeepEqual(jNext.imageUrls, j1.imageUrls);
+
+    const j2 = await postChat('http-rag', '1');
+    assert.equal(j2.status, 'replied');
+    assert.equal(j2.debug.fastPathType, 'PICK_TOPK');
+    assert.ok(j2.imageUrls.length >= 1);
+
+    const j3 = await postChat('http-combo', 'https://sandoutfit.com/products/nhan-ban-tu-nhan-ban-tu-nhan-ban-tu-nhan-ban-tu-outfit-phoi-san-1');
+    assert.equal(j3.debug.fastPathType, 'PRODUCT_URL_LOOKUP');
+    const jParts = await postChat('http-combo', 'thuê lẻ từng món giá sao ạ');
+    assert.equal(jParts.debug.fastPathType, 'COMBO_PARTS_DETAIL');
+    assert.ok(jParts.replyText.includes('150k') && jParts.replyText.includes('120k'));
+
+    const jIntake1 = await postChat('http-intake', 'mẫu này còn đồ không shop');
+    assert.equal(jIntake1.status, 'replied');
+    assert.equal(jIntake1.debug.fastPathType, 'SMART_INTAKE_ASK');
+
+    const jIntake2 = await postChat('http-intake', 'ngày 20/12 mình lấy 3 bộ size M nha');
+    assert.equal(jIntake2.status, 'silent_handoff');
+    assert.ok(jIntake2.staffNotice?.staffMessage?.includes('SMART INTAKE'));
+
+    const jImg = await postChat('http-img', 'mẫu này bên shop có không', {
+      imageBase64: 'AAAA',
+      imageMimeType: 'image/png',
+      mockPhotoType: 'external'
+    });
+    assert.equal(jImg.status, 'silent_handoff');
+    assert.ok(jImg.staffNotice?.staffMessage?.includes('[BOT]'));
+
+    const rReset = await fetch(`${BASE_URL}/api/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threadId: 'http-img' })
+    });
+    assert.equal(rReset.status, 200);
+    const jAfter = await postChat('http-img', 'địa chỉ shop ở đâu');
+    assert.equal(jAfter.status, 'replied');
+    console.log('[PASS] 18. Zero-Leak Handoff & HTTP simulator core flow');
+
+    // 19. PRICE_QUOTE_CALCULATOR (5 sets x 5 days with surcharge & 50% deposit)
+    await postChat('http-calc', 'https://sandoutfit.com/products/tbn0401-ba-ba-nhung-kim-sa-do');
+    const jCalc = await postChat('http-calc', 'thuê 5 bộ hết bao nhiêu tiền trong 5 ngày');
+    assert.equal(jCalc.status, 'replied');
+    assert.equal(jCalc.debug.fastPathType, 'PRICE_QUOTE_CALCULATOR');
+    assert.ok(jCalc.replyText.includes('300k'), 'Missing unit price 300k');
+    assert.ok(jCalc.replyText.includes('5 ngày') && jCalc.replyText.includes('30%'), 'Missing 5-day / 30% surcharge calculation');
+    assert.ok(jCalc.replyText.includes('2.400k') || jCalc.replyText.includes('2400k'), `Missing expected total 2.400k in: ${jCalc.replyText}`);
+    console.log('[PASS] 19. PRICE_QUOTE_CALCULATOR (unit price + extra-day 30% surcharge + 50% deposit)');
+
+    // 20. ACCESSORY_CROSS_SELL
+    await postChat('http-acc', 'có áo dài đỏ không');
+    await postChat('http-acc', '1');
+    const jAcc = await postChat('http-acc', 'áo dài này phối kèm nón hay phụ kiện gì');
+    assert.equal(jAcc.status, 'replied');
+    assert.equal(jAcc.debug.fastPathType, 'ACCESSORY_CROSS_SELL');
+    assert.ok(jAcc.imageUrls.length >= 1, 'Expected accessory images');
+    assert.ok(jAcc.topKButtons.length >= 1, 'Expected pick buttons for accessories');
+    console.log(`[PASS] 20. ACCESSORY_CROSS_SELL (${jAcc.imageUrls.length} accessories suggested)`);
+
+    // 21. COMPARE_TOPK
+    await postChat('http-cmp', 'có bà ba đỏ không');
+    const jCmp = await postChat('http-cmp', 'so sánh mẫu 1 và 2');
+    assert.equal(jCmp.status, 'replied');
+    assert.equal(jCmp.debug.fastPathType, 'COMPARE_TOPK');
+    assert.ok(jCmp.replyText.includes('1.') && jCmp.replyText.includes('2.'), 'Missing comparison of items 1 & 2');
+    console.log('[PASS] 21. COMPARE_TOPK (sample 1 vs sample 2 breakdown)');
+
+    // 22. SLANG & OCCASION mapping
+    const jOcc1 = await postChat('http-occ', 'múa hào khí việt nam mặc gì cho đẹp');
+    assert.equal(jOcc1.status, 'replied');
+    assert.equal(jOcc1.debug.queryMode, 'RAG_TOP5');
+    assert.ok(jOcc1.debug.matchedCount >= 5, `Expected patriotic performance outfits, got ${jOcc1.debug.matchedCount}`);
+    const jOcc2 = await postChat('http-occ2', 'check giá đồ đi quẩy yep công ty');
+    assert.equal(jOcc2.status, 'replied');
+    assert.equal(jOcc2.debug.queryMode, 'RAG_TOP5');
+    assert.ok(jOcc2.debug.matchedCount >= 5, `Expected YEP / performance outfits, got ${jOcc2.debug.matchedCount}`);
+    console.log('[PASS] 22. SLANG & OCCASION ("Hào Khí Việt Nam" & "check giá yep")');
+
+    // 23. BUY_ONLY_PRICE (DGM0001 has rent=null, buy=90k)
+    const jBuyOnly = await postChat('http-buy', 'mã DGM0001 giá sao shop');
+    assert.equal(jBuyOnly.status, 'replied');
+    assert.ok(jBuyOnly.replyText.includes('90k') || jBuyOnly.replyText.includes('bán'), `Expected buy price 90k for DGM0001, got: ${jBuyOnly.replyText}`);
+    console.log('[PASS] 23. BUY_ONLY_PRICE (DGM0001 shows bán 90k cleanly)');
+
+    // 24. SIZE_ADVISOR
+    const jSize = await postChat('http-size', 'mình cao 1m60 nặng 52kg mặc size gì');
+    assert.equal(jSize.status, 'replied');
+    assert.equal(jSize.debug.fastPathType, 'SIZE_ADVISOR');
+    assert.ok(/size\s+[SML]/i.test(jSize.replyText), `Expected size recommendation, got: ${jSize.replyText}`);
+    console.log('[PASS] 24. SIZE_ADVISOR (1m60 52kg size recommendation)');
+
+    // 25. SIMILAR_FROM_MEMORY (on http-rag after picking 1)
+    const jSim = await postChat('http-rag', 'cho hỏi thêm vài mẫu giống như này đi');
+    assert.equal(jSim.status, 'replied');
+    assert.equal(jSim.debug.fastPathType, 'SIMILAR_FROM_MEMORY');
+    assert.ok(jSim.imageUrls.length >= 2, 'Expected similar outfits from memory');
+    console.log(`[PASS] 25. SIMILAR_FROM_MEMORY (${jSim.imageUrls.length} similar outfits)`);
+
+    // 26. /api/catalog, /api/health, /api/export-logs & Zero-Secret verification
+    const rCat = await fetch(`${BASE_URL}/api/catalog?q=b%C3%A0+ba&maxPrice=150&limit=10`);
+    assert.equal(rCat.status, 200);
+    const jCat = await rCat.json();
+    assert.ok(jCat.total >= 20 && jCat.items.length === 10);
+    for (const it of jCat.items) {
+      const eff = it.rentPrice > 0 ? it.rentPrice : it.buyPrice;
+      assert.ok(eff > 0 && eff <= 150, `Catalog price filter mismatch: ${it.sku} (${eff}k)`);
+      if (it.imageUrl) assert.ok(it.imageUrl.startsWith('https://'));
+    }
+
+    const rHealth = await fetch(`${BASE_URL}/api/health`);
+    assert.equal(rHealth.status, 200);
+    const jHealth = await rHealth.json();
+    assert.equal(jHealth.ok, true);
+    assert.ok(jHealth.catalog.productsCount >= 5500);
+
+    const rExport = await fetch(`${BASE_URL}/api/export-logs`);
+    assert.equal(rExport.status, 200);
+    assert.ok((rExport.headers.get('content-disposition') || '').includes('sandoutfit_qa_logs.json'));
+    const exportText = await rExport.text();
+    assert.ok(!/AIza[0-9A-Za-z_-]{20,}/.test(exportText), 'Secret API key leaked in export');
+    assert.ok(!exportText.includes('GEMINI_API_KEY') && !exportText.includes('SUPABASE_SERVICE_ROLE_KEY'));
+    console.log('[PASS] 26. /api/catalog, /api/health, /api/export-logs & Zero-Secret check');
+  } finally {
+    proc.kill();
+  }
+} finally {
+  for (const f of [TEMP_STATE, path.join(WORKSPACE, 'bot_state_local_test.json')]) {
+    try { if (fs.existsSync(f)) fs.unlinkSync(f); } catch {}
+  }
+}

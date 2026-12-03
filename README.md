@@ -17,26 +17,33 @@ Hệ thống chatbot tư vấn cho thuê trang phục **Sand Outfit** (`sandoutf
 
 ## 1. Cấu trúc thư mục
 
-- [test_local.mjs](file:///c:/Users/Admin/Pictures/SandChatbot-main/test_local.mjs) + [zalo_simulator.html](file:///c:/Users/Admin/Pictures/SandChatbot-main/zalo_simulator.html): Web giả lập Zalo × AI chạy local (`Node.js` thuần, không cần `npm install`).
-- [visual_search.py](file:///c:/Users/Admin/Pictures/SandChatbot-main/visual_search.py) + [sandoutfit_visual_embeddings.npz](file:///c:/Users/Admin/Pictures/SandChatbot-main/sandoutfit_visual_embeddings.npz): Dịch vụ tìm kiếm hình ảnh đa góc bằng `MobileNetV2 + HSV48 + dHash`.
-- [sync_catalog.py](file:///c:/Users/Admin/Pictures/SandChatbot-main/sync_catalog.py) + [build_visual_index.py](file:///c:/Users/Admin/Pictures/SandChatbot-main/build_visual_index.py): Công cụ đồng bộ 100% kho đồ & ảnh mới từ `sandoutfit.com`.
-- [sandoutfit_zalo_chatbot.json](file:///c:/Users/Admin/Pictures/SandChatbot-main/sandoutfit_zalo_chatbot.json): Workflow n8n sẵn sàng import chạy Zalo thật.
-- [sandoutfit_rag_index.json](file:///c:/Users/Admin/Pictures/SandChatbot-main/sandoutfit_rag_index.json), [collections_map.json](file:///c:/Users/Admin/Pictures/SandChatbot-main/collections_map.json), [rag_attributes_taxonomy.json](file:///c:/Users/Admin/Pictures/SandChatbot-main/rag_attributes_taxonomy.json): Kho dữ liệu RAG đã làm sạch.
-- [skill.md](file:///c:/Users/Admin/Pictures/SandChatbot-main/skill.md) & [data_company.md](file:///c:/Users/Admin/Pictures/SandChatbot-main/data_company.md): Kịch bản tư vấn & chính sách cửa hàng (giờ mở cửa, cọc, thế chân, ship, VAT 5%).
-- `data_raw/`: Thư mục lưu dữ liệu thô gốc và [AUDIT_TIEN_DO.md](file:///c:/Users/Admin/Pictures/SandChatbot-main/data_raw/AUDIT_TIEN_DO.md).
+- [test_local.mjs](./test_local.mjs) + [zalo_simulator.html](./zalo_simulator.html): Web giả lập Zalo × AI chạy local (`Node.js` thuần, không cần `npm install`), có **Tra Kho SP**, trạng thái **Visual AI**, **Xuất báo cáo QA (.json)**.
+- [tests/run_tests.mjs](./tests/run_tests.mjs): Bộ kiểm thử tự động 26 kịch bản (`node --no-warnings tests/run_tests.mjs`).
+- [visual_search.py](./visual_search.py) + [sandoutfit_visual_embeddings.npz](./sandoutfit_visual_embeddings.npz): Dịch vụ tìm kiếm hình ảnh đa góc bằng `MobileNetV2 + HSV48 + dHash`.
+- [sync_catalog.py](./sync_catalog.py) + [build_visual_index.py](./build_visual_index.py): Công cụ đồng bộ 100% kho đồ & ảnh mới từ `sandoutfit.com`.
+- [sandoutfit_zalo_chatbot.json](./sandoutfit_zalo_chatbot.json): Workflow n8n 33 nodes sẵn sàng import chạy Zalo thật.
+- [memory_store.mjs](./memory_store.mjs) + [supabase_schema.sql](./supabase_schema.sql): Trí nhớ hội thoại SQLite cục bộ & đồng bộ Supabase PostgreSQL.
+- [sandoutfit_rag_index.json](./sandoutfit_rag_index.json), [collections_map.json](./collections_map.json), [rag_attributes_taxonomy.json](./rag_attributes_taxonomy.json): Kho dữ liệu RAG đã làm sạch.
+- [skill.md](./skill.md) & [data_company.md](./data_company.md): Kịch bản tư vấn & chính sách cửa hàng (giờ mở cửa, cọc, thế chân, ship, VAT 5%).
+- [docs/ZALO_OA_MIGRATION.md](./docs/ZALO_OA_MIGRATION.md): Hướng dẫn nâng cấp từ Zalo cá nhân sang Zalo OA.
+- `data_raw/`: Thư mục lưu dữ liệu thô gốc và [AUDIT_TIEN_DO.md](./data_raw/AUDIT_TIEN_DO.md).
 
 ---
 
-## 2. Cách chạy Web Giả Lập để Test (Không cần Zalo / Docker)
+## 2. Cách chạy Web Giả Lập & Kiểm thử tự động
 
 **Yêu cầu:** Cài sẵn `Node.js` (v18+) và `Python 3.10+` (nếu dùng Visual Search cục bộ).
 
-- **Windows:** Nhấp đúp [start_test.bat](file:///c:/Users/Admin/Pictures/SandChatbot-main/start_test.bat)
+- **Windows:** Nhấp đúp [start_test.bat](./start_test.bat)
 - **macOS / Linux:**
   ```bash
   chmod +x start_test.sh && ./start_test.sh
   ```
-Sau đó mở trình duyệt tại **`http://127.0.0.1:3456`**. Xem hướng dẫn chi tiết từng kịch bản test tại [HUONG_DAN_TEST.md](file:///c:/Users/Admin/Pictures/SandChatbot-main/HUONG_DAN_TEST.md).
+- **Chạy bộ kiểm thử tự động 26 kịch bản:**
+  ```bash
+  node --no-warnings tests/run_tests.mjs
+  ```
+Sau khi bật, mở trình duyệt tại **`http://127.0.0.1:3456`**. Xem hướng dẫn chi tiết từng kịch bản test tại [HUONG_DAN_TEST.md](./HUONG_DAN_TEST.md).
 
 ---
 
@@ -54,19 +61,19 @@ python sync_catalog.py --with-vision
 
 Mặc định web giả lập tự lưu trí nhớ hội thoại cục bộ bằng **SQLite (`sandoutfit_memory.db`)**. Khi shop muốn lưu dữ liệu tập trung trên cloud (xem lịch sử chat, mẫu khách đang hỏi, danh sách `SILENT_HANDOFF` cần nhân viên chốt):
 
-1. Tạo project miễn phí trên [Supabase](https://supabase.com), mở **SQL Editor**, copy toàn bộ nội dung file [supabase_schema.sql](file:///c:/Users/Admin/Pictures/SandChatbot-main/supabase_schema.sql) và bấm **Run** để tạo 3 bảng (`sand_conversations`, `sand_messages`, `sand_handoffs`).
+1. Tạo project miễn phí trên [Supabase](https://supabase.com), mở **SQL Editor**, copy toàn bộ nội dung file [supabase_schema.sql](./supabase_schema.sql) và bấm **Run** để tạo 3 bảng (`sand_conversations`, `sand_messages`, `sand_handoffs`).
 2. Copy **Project URL** (`https://xxxx.supabase.co`) và **`service_role` key** (hoặc `anon` key nếu tắt RLS).
-3. Dán vào `.env.local` (`SUPABASE_URL=...`, `SUPABASE_SERVICE_ROLE_KEY=...`), hoặc dán trực tiếp trong nút **⚙️ Cài đặt AI** trên Web Giả Lập / biến môi trường trong [docker-compose.yml](file:///c:/Users/Admin/Pictures/SandChatbot-main/docker-compose.yml).
+3. Dán vào `.env.local` (`SUPABASE_URL=...`, `SUPABASE_SERVICE_ROLE_KEY=...`), hoặc dán trực tiếp trong nút **⚙️ Cài đặt AI** trên Web Giả Lập / biến môi trường trong [docker-compose.yml](./docker-compose.yml).
 
 ---
 
 ## 5. Triển khai chạy Zalo thật trên Docker n8n
 
-1. Mở [docker-compose.yml](file:///c:/Users/Admin/Pictures/SandChatbot-main/docker-compose.yml), điền `STAFF_ZALO_THREAD_ID` (Thread ID nhóm Zalo nội bộ nhân viên nhận tin `SILENT_HANDOFF`).
+1. Mở [docker-compose.yml](./docker-compose.yml), điền `STAFF_ZALO_THREAD_ID` (Thread ID nhóm Zalo nội bộ nhân viên nhận tin `SILENT_HANDOFF`).
 2. Chạy Docker (gồm cả `n8n` + `visual-search`):
    ```bash
    docker compose up -d --build
    ```
-3. Mở `http://localhost:5678`, **Import from File** → chọn [sandoutfit_zalo_chatbot.json](file:///c:/Users/Admin/Pictures/SandChatbot-main/sandoutfit_zalo_chatbot.json), gắn Credential Zalo cá nhân + Google Gemini API Key rồi bật **Active**.
+3. Mở `http://localhost:5678`, **Import from File** → chọn [sandoutfit_zalo_chatbot.json](./sandoutfit_zalo_chatbot.json), gắn Credential Zalo cá nhân + Google Gemini API Key rồi bật **Active**.
 
-> **Lưu ý khi nâng cấp lên Zalo OA sau này:** Toàn bộ 90% luồng RAG / Visual Search / Smart Intake không cần sửa; đầu ra node `Tách ảnh sản phẩm` đã xuất sẵn `quickActions` để gắn sang Webhook + API Zalo OA rất nhanh.
+> **Lưu ý khi nâng cấp lên Zalo OA sau này:** Xem hướng dẫn chi tiết tại [docs/ZALO_OA_MIGRATION.md](./docs/ZALO_OA_MIGRATION.md). Toàn bộ 90% luồng RAG / Visual Search / Fast-Path / Smart Intake giữ nguyên 100%, và node `Tách ảnh sản phẩm` đã xuất sẵn `quickActions` cho nút bấm OA.

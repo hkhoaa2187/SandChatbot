@@ -1,0 +1,11 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+RUN pip install --no-cache-dir \
+    torch --index-url https://download.pytorch.org/whl/cpu \
+    && pip install --no-cache-dir transformers pillow opencv-python-headless numpy
+
+COPY visual_search.py /app/visual_search.py
+EXPOSE 3457
+ENV VISUAL_BIND_ALL=1
+CMD ["python", "visual_search.py", "--serve", "3457"]

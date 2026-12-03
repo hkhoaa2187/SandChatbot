@@ -8,9 +8,9 @@
   "updatedAt": "2026-12-02T11:59:20.559Z",
   "isArchived": false,
   "versionId": "44682dff-ec50-4963-a939-c7a2ccbbe3eb",
-  "versionCounter": 81,
+  "versionCounter": 103,
   "sourceWorkflowId": null,
-  "triggerCount": 1,
+  "triggerCount": 2,
   "nodes": [
     {
       "id": "a1b2c3d4-0001-4000-8000-000000000001",
@@ -38,48 +38,16 @@
       }
     },
     {
-      "id": "a1b2c3d4-0002-4000-8000-000000000002",
-      "name": "Lọc tin nhắn khách",
-      "type": "n8n-nodes-base.if",
+      "id": "a1b2c3d4-0026-4000-8000-000000000026",
+      "name": "Kiểm tra Mute & Lệnh /bot on",
+      "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        640,
+        -940,
         208
       ],
       "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": false,
-            "leftValue": "",
-            "typeValidation": "loose",
-            "version": 1
-          },
-          "conditions": [
-            {
-              "id": "cond-only-test-group",
-              "leftValue": "={{ String($json.message?.threadId || $json.threadId || $json.data?.threadId || \"\") }}",
-              "rightValue": "5579902742450904541",
-              "operator": {
-                "type": "string",
-                "operation": "equals"
-              }
-            },
-            {
-              "id": "cond-not-bot-reply",
-              "leftValue": "={{ ($json.message?.data?.content?.title ?? $json.message?.data?.content ?? $json.text ?? $json.data?.content ?? $json.content ?? (typeof $json.message === \"string\" ? $json.message : \"\") ?? \"\").toString() }}",
-              "rightValue": "[BOT]",
-              "operator": {
-                "type": "string",
-                "operation": "notContains"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {
-          "ignoreCase": true,
-          "looseTypeValidation": true
-        }
+        "jsCode": "const fs = require('fs');\nconst items = $input.all();\nconst STATE_PATH = '/home/node/.n8n/bot_state.json';\nconst staticData = $getWorkflowStaticData('global');\n\nfunction normNfc(s) {\n  return String(s || '').normalize('NFC').replace(/\\s+/g, ' ').trim().toLowerCase();\n}\n\nfunction loadState() {\n  let st = null;\n  try {\n    if (fs.existsSync(STATE_PATH)) {\n      st = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));\n    }\n  } catch (e) {}\n  if (!st || typeof st !== 'object') {\n    st = {\n      mutedThreads: staticData.mutedThreads || {},\n      queues: staticData.queues || {},\n      recentBotReplies: staticData.recentBotReplies || {}\n    };\n  }\n  if (!st.mutedThreads || typeof st.mutedThreads !== 'object') st.mutedThreads = {};\n  if (!st.queues || typeof st.queues !== 'object') st.queues = {};\n  if (!st.recentBotReplies || typeof st.recentBotReplies !== 'object' || Array.isArray(st.recentBotReplies)) {\n    st.recentBotReplies = {};\n  }\n  return st;\n}\n\nfunction saveState(st) {\n  staticData.mutedThreads = st.mutedThreads;\n  staticData.queues = st.queues;\n  staticData.recentBotReplies = st.recentBotReplies;\n  try {\n    fs.writeFileSync(STATE_PATH, JSON.stringify(st), 'utf8');\n  } catch (e) {}\n}\n\nconst allowedRaw = String(process.env.TEST_ALLOWED_THREAD_IDS || '').trim();\nconst allowedThreads = allowedRaw\n  ? allowedRaw.split(',').map(x => x.trim()).filter(Boolean)\n  : [];\n\nconst now = Date.now();\nconst state = loadState();\nlet stateDirty = false;\nconst out = [];\n\nfor (const item of items) {\n  const j = item.json || {};\n  const threadId = String(\n    j.message?.threadId || j.threadId || j.data?.threadId || j.message?.data?.uidFrom || j.uidFrom || j.data?.uidFrom || ''\n  ).trim();\n  const isSelf = Boolean(j.message?.isSelf ?? j.isSelf ?? j.data?.isSelf ?? false);\n  const contentObj = j.message?.data?.content;\n  const hasUserImage = Boolean(contentObj && typeof contentObj === 'object' && (contentObj.href || contentObj.thumb));\n  const rawText = (\n    typeof contentObj === 'object' && contentObj !== null\n      ? (contentObj.title || contentObj.description || '')\n      : (contentObj ?? j.text ?? j.data?.content ?? j.content ?? (typeof j.message === 'string' ? j.message : '') ?? '')\n  ).toString().normalize('NFC').trim();\n\n  if (!threadId) continue;\n  if (!rawText && !hasUserImage) continue;\n\n  const cmd = rawText.toLowerCase();\n  if (cmd === '/bot on') {\n    delete state.mutedThreads[threadId];\n    delete state.queues[threadId];\n    if (state.pendingHandoff) delete state.pendingHandoff[threadId];\n    stateDirty = true;\n    continue;\n  }\n  if (cmd === '/bot off') {\n    state.mutedThreads[threadId] = { reason: 'manual_off', mutedAt: now, expiresAt: 0 };\n    delete state.queues[threadId];\n    if (state.pendingHandoff) delete state.pendingHandoff[threadId];\n    stateDirty = true;\n    continue;\n  }\n\n  if (isSelf) {\n    const recentList = Array.isArray(state.recentBotReplies[threadId]) ? state.recentBotReplies[threadId] : [];\n    const validRecent = recentList.filter(r => r && (now - (r.ts || 0)) < 180000);\n    if (validRecent.length !== recentList.length) {\n      state.recentBotReplies[threadId] = validRecent;\n      stateDirty = true;\n    }\n\n    const normIn = normNfc(rawText);\n    const isBotTextEcho =\n      rawText.includes('[BOT]') ||\n      (normIn && validRecent.some(r => normNfc(r.text) === normIn));\n    const isBotImageEcho =\n      !normIn && hasUserImage && validRecent.some(r => r.hasImage && (now - (r.ts || 0)) < 45000);\n\n    if (isBotTextEcho || isBotImageEcho) {\n      continue;\n    }\n\n    state.mutedThreads[threadId] = {\n      reason: 'staff_replied',\n      mutedAt: now,\n      expiresAt: now + 12 * 3600 * 1000\n    };\n    delete state.queues[threadId];\n    if (state.pendingHandoff) delete state.pendingHandoff[threadId];\n    stateDirty = true;\n    continue;\n  }\n\n  if (allowedThreads.length > 0 && !allowedThreads.includes(threadId)) {\n    continue;\n  }\n\n  const muteEntry = state.mutedThreads[threadId];\n  if (muteEntry) {\n    const expired = typeof muteEntry === 'object' && muteEntry.expiresAt > 0 && now >= muteEntry.expiresAt;\n    if (!expired) {\n      continue;\n    }\n    delete state.mutedThreads[threadId];\n    stateDirty = true;\n  }\n\n  out.push({ json: { ...j, isChatTest: false, _botBlocked: false } });\n}\n\nif (stateDirty) saveState(state);\nreturn out;"
       }
     },
     {
@@ -88,7 +56,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        -240,
+        -680,
         208
       ],
       "parameters": {
@@ -103,7 +71,7 @@
             {
               "id": "field-chat-input",
               "name": "chatInput",
-              "value": "={{ (typeof $json.message?.data?.content === \"object\" ? ($json.message?.data?.content?.title || \"\") : ($json.message?.data?.content ?? $json.text ?? $json.data?.content ?? $json.content ?? (typeof $json.message === \"string\" ? $json.message : \"\") ?? \"\")).toString().trim().replace(/^\\/test\\s+/i, \"\").trim() }}",
+              "value": "={{ (typeof $json.message?.data?.content === \"object\" && $json.message?.data?.content !== null ? ($json.message?.data?.content?.title || $json.message?.data?.content?.description || \"\") : ($json.message?.data?.content ?? $json.text ?? $json.data?.content ?? $json.content ?? (typeof $json.message === \"string\" ? $json.message : \"\") ?? \"\")).toString().trim().replace(/^\\/test\\s+/i, \"\").trim() }}",
               "type": "string"
             },
             {
@@ -123,6 +91,12 @@
               "name": "hasUserImage",
               "value": "={{ Boolean($json.message?.data?.content?.href || $json.message?.data?.content?.thumb) }}",
               "type": "boolean"
+            },
+            {
+              "id": "field-is-chat-test",
+              "name": "isChatTest",
+              "value": false,
+              "type": "boolean"
             }
           ]
         },
@@ -130,124 +104,16 @@
       }
     },
     {
-      "id": "a1b2c3d4-0005-4000-8000-000000000005",
-      "name": "AI Agent (Sand Outfit)",
-      "type": "@n8n/n8n-nodes-langchain.agent",
-      "typeVersion": 1.7,
-      "position": [
-        1968,
-        208
-      ],
-      "parameters": {
-        "promptType": "define",
-        "text": "={{ $json.chatInput }}",
-        "options": {
-          "systemMessage": "={{ `=== KIẾN THỨC NỀN: QUY TẮC ỨNG XỬ & SKILL TƯ VẤN (skill.md) ===\n${$json.skillMd}\n\n=== KIẾN THỨC NỀN: THÔNG TIN DOANH NGHIỆP & CHÍNH SÁCH (data_company.md) ===\n${$json.dataCompanyMd}\n\n=== DỮ LIỆU ĐẦU VÀO: TOP 12 SẢN PHẨM PHÙ HỢP NHẤT (ĐÃ LỌC TỪ KHO) ===\nTừ khóa nhận diện từ tin nhắn khách: ${JSON.stringify($json.detectedKeywords)}\nDanh sách Top 12 sản phẩm (n: tên sản phẩm, c: loại đồ, m: màu sắc, g: giá thuê, full_url: link sản phẩm, full_img: link ảnh):\n${$json.topProductsJson}\n\n=== QUY TẮC BẮT BUỘC CHỐNG BỊA LINK, BÁO GIÁ & ĐỊNH DẠNG ĐẦU RA ===\n1. CHỐNG BỊA LINK TUYỆT ĐỐI: Chỉ được dùng NGUYÊN VĂN đường dẫn full_url và full_img từ danh sách Top 12 sản phẩm ở trên. Cấm tuyệt đối tự ghép chữ tạo link https://sandoutfit.com/products/... hoặc tự bịa URL ảnh.\n2. BÀN GIAO NHÂN VIÊN (SILENT_HANDOFF):\n   - Nếu trong Top 12 sản phẩm truyền vào KHÔNG có mẫu nào khớp đúng loại đồ và màu sắc khách yêu cầu, hoặc khách gửi ảnh sản phẩm bên ngoài (không có logo/watermark studio Sand Outfit), hoặc thuộc nhóm cần nhân viên xử lý (check kho/tồn kho/lịch thuê/đặt may >=10 bộ/khiếu nại): trả về DUY NHẤT chuỗi SILENT_HANDOFF (không bọc JSON).\n3. ĐỊNH DẠNG JSON ĐẦU RA BẮT BUỘC (khi bot tự trả lời):\n   Chỉ trả về đúng 1 JSON object hợp lệ (không thêm markdown hay giải thích ngoài JSON) gồm đúng 2 trường:\n   {\n     \"message\": \"câu tư vấn ngắn gọn tự nhiên dưới 35 từ, xưng bạn, đệm dạ/ạ/nha, chữ thường đầu câu, báo giá thuê (g) và có thể kèm link trang sản phẩm full_url; TUYỆT ĐỐI KHÔNG chèn link ảnh cdn.hstatic hay product.hstatic vào trong message\",\n     \"image_urls\": [\"full_img_1\", \"full_img_2\"]\n   }\n   - Nếu câu hỏi không cần gửi ảnh (ví dụ hỏi giờ mở cửa, địa chỉ, chính sách thuê, hỏi chung chung gửi link danh mục): để \"image_urls\": [].\n   - Nếu có gửi ảnh mẫu: \"image_urls\" chứa 1 đến tối đa 2 đường dẫn full_img thật từ Top 12.` }}"
-        }
-      }
-    },
-    {
-      "id": "a1b2c3d4-0006-4000-8000-000000000006",
-      "name": "Google Gemini Chat Model",
-      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
-      "typeVersion": 1,
-      "position": [
-        1776,
-        464
-      ],
-      "parameters": {
-        "modelName": "models/gemini-3.5-flash-lite",
-        "options": {
-          "temperature": 0.4
-        }
-      },
-      "credentials": {
-        "googlePalmApi": {
-          "id": "TeKnt4daVhvEvAKj",
-          "name": "Google Gemini(PaLM) Api account"
-        }
-      }
-    },
-    {
-      "id": "a1b2c3d4-0007-4000-8000-000000000007",
-      "name": "Simple Memory (Theo threadId)",
-      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
-      "typeVersion": 1.3,
-      "position": [
-        1984,
-        464
-      ],
-      "parameters": {
-        "sessionIdType": "customKey",
-        "sessionKey": "={{ $json.threadId }}",
-        "contextWindowLength": 10
-      }
-    },
-    {
-      "id": "a1b2c3d4-0009-4000-8000-000000000009",
-      "name": "Kiểm tra chuyển nhân viên",
-      "type": "n8n-nodes-base.if",
+      "id": "a1b2c3d4-0016-4000-8000-000000000016",
+      "name": "Lưu đệm tin nhắn",
+      "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2256,
+        -420,
         208
       ],
       "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": false,
-            "leftValue": "",
-            "typeValidation": "loose"
-          },
-          "conditions": [
-            {
-              "id": "cond-silent-handoff",
-              "leftValue": "={{ ($json.output || '').includes('SILENT_HANDOFF') }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "true"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      }
-    },
-    {
-      "id": "a1b2c3d4-0011-4000-8000-000000000011",
-      "name": "Chuẩn bị tin nhắn tư vấn",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
-      "position": [
-        2520,
-        320
-      ],
-      "parameters": {
-        "assignments": {
-          "assignments": [
-            {
-              "id": "normal-reply",
-              "name": "replyText",
-              "value": "={{ $json.output.trim() }}",
-              "type": "string"
-            },
-            {
-              "id": "normal-flag",
-              "name": "handoffFlag",
-              "value": "",
-              "type": "string"
-            },
-            {
-              "id": "normal-thread",
-              "name": "threadId",
-              "value": "={{ $('Chuẩn hóa tin nhắn').item.json.threadId }}",
-              "type": "string"
-            }
-          ]
-        },
-        "options": {}
+        "jsCode": "const fs = require('fs');\nconst STATE_PATH = '/home/node/.n8n/bot_state.json';\nconst staticData = $getWorkflowStaticData('global');\n\nfunction loadState() {\n  let st = null;\n  try {\n    if (fs.existsSync(STATE_PATH)) st = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));\n  } catch (e) {}\n  if (!st || typeof st !== 'object') {\n    st = { mutedThreads: staticData.mutedThreads || {}, queues: staticData.queues || {}, recentBotReplies: staticData.recentBotReplies || {} };\n  }\n  if (!st.queues || typeof st.queues !== 'object') st.queues = {};\n  return st;\n}\n\nfunction saveState(st) {\n  staticData.queues = st.queues;\n  try { fs.writeFileSync(STATE_PATH, JSON.stringify(st), 'utf8'); } catch (e) {}\n}\n\nconst item = $input.first().json;\nconst threadId = String(item.threadId || '').trim();\nconst chatInput = String(item.chatInput || '').trim();\nconst senderName = String(item.senderName || 'Khách');\nconst imageUrl = String(item.imageUrl || '').trim();\nconst hasUserImage = Boolean(item.hasUserImage && imageUrl);\n\nconst state = loadState();\nconst now = Date.now();\nlet buf = state.queues[threadId];\nif (!buf || (now - (buf.updatedAt || 0)) > 60000) {\n  buf = { messages: [], imageUrl: '', hasUserImage: false, latestToken: '', updatedAt: now, senderName };\n}\nif (chatInput) buf.messages.push(chatInput);\nif (hasUserImage && imageUrl) {\n  buf.hasUserImage = true;\n  buf.imageUrl = imageUrl;\n}\nconst token = `${now}-${Math.random().toString(36).slice(2, 8)}`;\nbuf.latestToken = token;\nbuf.updatedAt = now;\nbuf.senderName = senderName;\nstate.queues[threadId] = buf;\nsaveState(state);\n\nreturn [{ json: { threadId, token, senderName, isChatTest: false } }];"
       }
     },
     {
@@ -257,7 +123,7 @@
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
-        240,
+        -180,
         208
       ],
       "parameters": {
@@ -266,130 +132,16 @@
       }
     },
     {
-      "id": "d8f09b00-616a-43da-9753-abb054c25779",
-      "name": "Gửi tin nhắn Zalo",
-      "type": "n8n-nodes-mtai-zalo-test-trial.zaloSendMessage",
-      "typeVersion": 4,
-      "position": [
-        2848,
-        304
-      ],
-      "parameters": {
-        "threadId": "={{ $json.threadId }}",
-        "type": "={{ $json.msgType }}",
-        "message": "={{ $json.replyText }}",
-        "quote": {},
-        "mentions": {}
-      },
-      "credentials": {
-        "zaloApi": {
-          "id": "YEpc4520dtUx0Ges",
-          "name": "Zalo Credentials account"
-        }
-      }
-    },
-    {
-      "id": "b04c1ef5-e329-4ed2-99a5-992de0f74b0d",
-      "name": "Tách ảnh sản phẩm",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        2780,
-        320
-      ],
-      "parameters": {
-        "jsCode": "const items = $input.all();\nconst out = [];\nconst imgRegex = /(?:https?:\\/\\/|\\/\\/)[^\\s)\\]>\"]+\\.(?:jpg|jpeg|png|webp|jfif|gif)(?:\\?[^\\s)\\]>\"]*)?/gi;\n\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.recentBotReplies) staticData.recentBotReplies = [];\nconst now = Date.now();\nstaticData.recentBotReplies = staticData.recentBotReplies.filter(x => (now - x.ts) < 60000).slice(-20);\n\nfunction normalizeImageUrl(rawUrl) {\n  if (!rawUrl || typeof rawUrl !== 'string') return '';\n  let u = rawUrl.trim().replace(/[.,;!?]+$/, '');\n  if (u.startsWith('//')) u = 'https:' + u;\n  if (u.startsWith('http://')) u = 'https://' + u.slice(7);\n  if (!/^https:\\/\\/[^\\s]+$/i.test(u)) return '';\n  return u.replace(/ /g, '%20');\n}\n\nfunction stripImagesFromText(text) {\n  return String(text || '')\n    .replace(/!\\[[^\\]]*\\]\\(((?:https?:\\/\\/|\\/\\/)[^\\s)]+)\\)/g, '')\n    .replace(/\\[([^\\]]+)\\]\\(((?:https?:\\/\\/|\\/\\/)[^\\s)]+\\.(?:jpg|jpeg|png|webp|jfif|gif)[^\\s)]*)\\)/gi, '$1')\n    .replace(imgRegex, '')\n    .replace(/\\(\\s*\\)/g, '')\n    .replace(/[ \\t]+\\n/g, '\\n')\n    .replace(/\\n{2,}/g, '\\n')\n    .replace(/[ ]{2,}/g, ' ')\n    .trim();\n}\n\nfor (const item of items) {\n  const threadId = item.json.threadId || $('Chuẩn hóa tin nhắn').first().json.threadId;\n  const rawOutput = String(item.json.replyText || item.json.output || '').trim();\n  const msgType = $('Zalo Message Trigger').first().json.message?.type ?? 0;\n\n  let messageText = '';\n  let imageUrls = [];\n\n  // Thử parse JSON { message, image_urls }\n  const cleanedRaw = rawOutput.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n  let parsed = null;\n  try {\n    parsed = JSON.parse(cleanedRaw);\n  } catch (e) {\n    const jsonMatch = cleanedRaw.match(/\\{[\\s\\S]*\\}/);\n    if (jsonMatch) {\n      try { parsed = JSON.parse(jsonMatch[0]); } catch (e2) {}\n    }\n  }\n\n  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {\n    messageText = stripImagesFromText(parsed.message || '');\n    const rawImgs = Array.isArray(parsed.image_urls) ? parsed.image_urls : [];\n    imageUrls = [...new Set(rawImgs.map(normalizeImageUrl).filter(Boolean))].slice(0, 2);\n  } else {\n    const matches = rawOutput.match(imgRegex) || [];\n    imageUrls = [...new Set(matches.map(normalizeImageUrl).filter(Boolean))].slice(0, 2);\n    messageText = stripImagesFromText(rawOutput);\n  }\n\n  if (!messageText) messageText = 'dạ em gửi mình mẫu này nha';\n\n  staticData.recentBotReplies.push({ text: messageText, ts: now });\n\n  out.push({\n    json: {\n      threadId,\n      msgType,\n      replyText: messageText,\n      image_urls: imageUrls,\n      hasImage: imageUrls.length > 0\n    }\n  });\n}\n\nreturn out;"
-      }
-    },
-    {
-      "id": "36991082-d65a-4a00-b4f0-f2aca11cae9b",
-      "name": "Có ảnh đính kèm?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2,
-      "position": [
-        3040,
-        304
-      ],
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": false,
-            "leftValue": "",
-            "typeValidation": "loose",
-            "version": 1
-          },
-          "conditions": [
-            {
-              "id": "cond-has-image",
-              "leftValue": "={{ $json.hasImage }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "true"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
-      }
-    },
-    {
-      "id": "8743dd55-32f6-47f8-b92f-6c6c1dba955b",
-      "name": "Gửi ảnh Zalo",
-      "type": "n8n-nodes-mtai-zalo-test-trial.zaloSendMessage",
-      "typeVersion": 4,
-      "onError": "continueErrorOutput",
-      "position": [
-        3632,
-        240
-      ],
-      "parameters": {
-        "threadId": "={{ $json.threadId }}",
-        "type": "={{ $json.msgType }}",
-        "message": " ",
-        "quote": {},
-        "mentions": {},
-        "attachments": {
-          "attachment": [
-            {
-              "type": "url",
-              "imageUrl": "={{ $json.image_urls }}"
-            }
-          ]
-        }
-      },
-      "credentials": {
-        "zaloApi": {
-          "id": "YEpc4520dtUx0Ges",
-          "name": "Zalo Credentials account"
-        }
-      }
-    },
-    {
-      "id": "a1b2c3d4-0016-4000-8000-000000000016",
-      "name": "Lưu đệm tin nhắn",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        0,
-        208
-      ],
-      "parameters": {
-        "jsCode": "const item = $input.first().json;\nconst threadId = String(item.threadId || '');\nconst chatInput = String(item.chatInput || '').trim();\nconst senderName = String(item.senderName || 'Khách');\nconst imageUrl = String(item.imageUrl || '').trim();\nconst hasUserImage = Boolean(item.hasUserImage && imageUrl);\n\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.queues) staticData.queues = {};\n\nconst now = Date.now();\nlet buf = staticData.queues[threadId];\nif (!buf || (now - (buf.updatedAt || 0)) > 60000) {\n  buf = { messages: [], imageUrl: '', hasUserImage: false, latestToken: '', updatedAt: now, senderName };\n}\n\nif (chatInput) {\n  buf.messages.push(chatInput);\n}\nif (hasUserImage && imageUrl) {\n  buf.hasUserImage = true;\n  buf.imageUrl = imageUrl;\n}\nconst token = `${now}-${Math.random().toString(36).slice(2, 8)}`;\nbuf.latestToken = token;\nbuf.updatedAt = now;\nbuf.senderName = senderName;\nstaticData.queues[threadId] = buf;\n\nreturn [{\n  json: {\n    threadId,\n    token,\n    senderName\n  }\n}];"
-      }
-    },
-    {
       "id": "a1b2c3d4-0017-4000-8000-000000000017",
       "name": "Kiểm tra lượt cuối & Gộp tin",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        480,
+        60,
         208
       ],
       "parameters": {
-        "jsCode": "const item = $input.first().json;\nconst threadId = String(item.threadId || '');\nconst token = String(item.token || '');\n\nconst staticData = $getWorkflowStaticData('global');\nconst buf = staticData.queues?.[threadId];\n\nif (!buf || buf.latestToken !== token) {\n  return [{\n    json: {\n      shouldProcess: false,\n      threadId,\n      chatInput: '',\n      imageUrl: '',\n      hasUserImage: false,\n      senderName: item.senderName || 'Khách'\n    }\n  }];\n}\n\nconst combinedText = buf.messages.join(' ').replace(/\\s{2,}/g, ' ').trim();\nconst senderName = buf.senderName || item.senderName || 'Khách';\nconst imageUrl = buf.imageUrl || '';\nconst hasUserImage = Boolean(buf.hasUserImage && imageUrl);\ndelete staticData.queues[threadId];\n\nreturn [{\n  json: {\n    shouldProcess: true,\n    threadId,\n    chatInput: combinedText,\n    imageUrl,\n    hasUserImage,\n    senderName\n  }\n}];"
+        "jsCode": "const fs = require('fs');\nconst STATE_PATH = '/home/node/.n8n/bot_state.json';\nconst staticData = $getWorkflowStaticData('global');\n\nfunction loadState() {\n  let st = null;\n  try {\n    if (fs.existsSync(STATE_PATH)) st = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));\n  } catch (e) {}\n  if (!st || typeof st !== 'object') {\n    st = { mutedThreads: staticData.mutedThreads || {}, queues: staticData.queues || {}, recentBotReplies: staticData.recentBotReplies || {} };\n  }\n  if (!st.queues || typeof st.queues !== 'object') st.queues = {};\n  return st;\n}\n\nfunction saveState(st) {\n  staticData.queues = st.queues;\n  try { fs.writeFileSync(STATE_PATH, JSON.stringify(st), 'utf8'); } catch (e) {}\n}\n\nconst item = $input.first().json;\nconst threadId = String(item.threadId || '').trim();\nconst token = String(item.token || '');\n\nconst state = loadState();\nconst buf = state.queues[threadId];\nif (!buf || buf.latestToken !== token) {\n  return [{\n    json: {\n      shouldProcess: false,\n      isChatTest: false,\n      threadId,\n      chatInput: '',\n      imageUrl: '',\n      hasUserImage: false,\n      senderName: item.senderName || 'Khách'\n    }\n  }];\n}\n\nconst combinedText = buf.messages.join(' ').replace(/\\s{2,}/g, ' ').trim();\nconst senderName = buf.senderName || item.senderName || 'Khách';\nconst imageUrl = buf.imageUrl || '';\nconst hasUserImage = Boolean(buf.hasUserImage && imageUrl);\ndelete state.queues[threadId];\nsaveState(state);\n\nreturn [{\n  json: {\n    shouldProcess: true,\n    isChatTest: false,\n    threadId,\n    chatInput: combinedText,\n    imageUrl,\n    hasUserImage,\n    senderName\n  }\n}];"
       }
     },
     {
@@ -398,7 +150,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        720,
+        300,
         208
       ],
       "parameters": {
@@ -431,7 +183,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        960,
+        540,
         208
       ],
       "parameters": {
@@ -464,7 +216,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1200,
+        780,
         -16
       ],
       "parameters": {
@@ -484,7 +236,7 @@
       "type": "@n8n/n8n-nodes-langchain.googleGemini",
       "typeVersion": 1,
       "position": [
-        1440,
+        1020,
         -16
       ],
       "parameters": {
@@ -494,9 +246,9 @@
           "__rl": true,
           "value": "models/gemini-3.5-flash-lite",
           "mode": "list",
-          "cachedResultName": "Gemini 3.5 Flash Lite"
+          "cachedResultName": "Gemini 3.5 Flash-Lite"
         },
-        "text": "Phân tích chi tiết trang phục trong ảnh này (loại trang phục, kiểu dáng, màu sắc, chất liệu, họa tiết, nam/nữ, phong cách) bằng tiếng Việt ngắn gọn để đối chiếu tìm mẫu tương tự trong kho Sand Outfit.",
+        "text": "Phân tích ảnh khách gửi và trả về DUY NHẤT 1 JSON hợp lệ (không giải thích):\n{\"is_outfit\": true/false, \"image_type\": \"costume|chat_screenshot|meme_or_text|other\", \"is_sand_outfit\": true/false, \"sku\": \"mã SP nếu thấy hoặc rỗng\", \"type\": \"1 loại trang phục chính (phân biệt rõ: áo tứ thân / yếm váy đụp, áo bà ba, áo dài, việt phục/nhật bình, cổ trang/hán phục, dân tộc, hay váy múa hiện đại)\", \"color\": \"1 màu chủ đạo của trang phục\", \"material\": \"chất liệu nếu rõ hoặc rỗng\", \"gender\": \"nữ|nam|trẻ em\", \"summary\": \"mô tả 1 câu\"}\nQUY TẮC BẮT BUỘC:\n- is_outfit = false nếu ảnh là chụp màn hình tin nhắn (Zalo/Messenger), văn bản, meme, ảnh phong cảnh, đồ ăn hoặc KHÔNG có trang phục/đạo cụ.\n- Nếu ảnh mặc áo yếm/cánh tiên/tứ thân phối váy đụp hoặc mấn đội đầu kiểu truyền thống Việt Nam, ghi type là \"áo tứ thân\" hoặc \"yếm\", KHÔNG gọi nhầm thành \"váy múa\".\n- is_sand_outfit = true chỉ khi is_outfit = true VÀ có logo 'SAND', 'Trang Phục Biểu Diễn SAND', nền studio xám/trắng xám Sand Outfit hoặc 'sandoutfit.com'.",
         "inputType": "binary",
         "options": {}
       },
@@ -510,32 +262,77 @@
     {
       "id": "a1b2c3d4-0025-4000-8000-000000000025",
       "name": "Gộp mô tả ảnh vào chatInput",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1260,
+        -16
+      ],
+      "parameters": {
+        "jsCode": "const prev = $('Có ảnh khách gửi?').first().json;\nconst rawText = String(prev.chatInput || '').trim();\nlet v = {};\ntry {\n  const txt = String($input.first()?.json?.text || $input.first()?.json?.content?.parts?.[0]?.text || '').trim();\n  const cleaned = txt.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n  v = JSON.parse(cleaned);\n} catch (e) {\n  try {\n    const txt = String($input.first()?.json?.text || '').trim();\n    const m = txt.match(/\\{[\\s\\S]*\\}/);\n    if (m) v = JSON.parse(m[0]);\n  } catch (e2) {}\n}\n\nconst isOutfit = v.is_outfit !== false;\nconst isSand = Boolean(v.is_sand_outfit) && isOutfit;\nconst imageType = String(v.image_type || (isOutfit ? 'costume' : 'other')).trim();\nconst vSku = String(v.sku || '').trim();\nconst vType = String(v.type || '').trim();\nconst vColor = String(v.color || '').trim();\nconst vMaterial = String(v.material || '').trim();\nconst vGender = String(v.gender || '').trim();\nconst vSummary = String(v.summary || 'ảnh khách gửi').trim();\nconst visionKeywords = isOutfit ? [vSku, vType, vColor, vMaterial, vGender].filter(Boolean).join(' ').trim() : '';\n\n// Optional Docker Visual Search check (fails softly if visual-search container isn't started)\nlet visualSearchRes = null;\nif (isOutfit && typeof fetch === 'function') {\n  try {\n    const binObj = $('Tải ảnh khách gửi').item?.binary?.data;\n    if (binObj && binObj.data) {\n      const vsUrl = (process.env.VISUAL_SEARCH_URL || 'http://visual-search:3457').replace(/\\/+$/, '') + '/search';\n      const ctrl = new AbortController();\n      const t = setTimeout(() => ctrl.abort(), 2500);\n      const r = await fetch(vsUrl, {\n        method: 'POST',\n        headers: { 'Content-Type': 'application/json' },\n        body: JSON.stringify({ imageBase64: binObj.data, topK: 8 }),\n        signal: ctrl.signal\n      });\n      clearTimeout(t);\n      if (r.ok) visualSearchRes = await r.json();\n    }\n  } catch (e) {}\n}\n\nconst imgDesc = `[Khách gửi ảnh | Trang phục: ${isOutfit ? 'CÓ' : 'KHÔNG'} | Loại ảnh: ${imageType} | Thuộc Sand Outfit: ${isSand ? 'CÓ' : 'KHÔNG'}${vSku ? ' | Mã: ' + vSku : ''} | Mô tả: ${vSummary}]`;\n\nreturn [{\n  json: {\n    ...prev,\n    hasUserImage: true,\n    rawUserText: rawText,\n    visionIsOutfit: isOutfit,\n    visionImageType: imageType,\n    visionIsSandOutfit: isSand,\n    visionKeywords,\n    visionSummary: vSummary,\n    visualSearchRes,\n    chatInput: rawText ? `${rawText}\\n${imgDesc}` : imgDesc\n  }\n}];"
+      }
+    },
+    {
+      "id": "a1b2c3d4-0040-4000-8000-000000000040",
+      "name": "Chat Trigger (Test Local)",
+      "webhookId": "sandoutfit-local-chat-test",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        780,
+        440
+      ],
+      "parameters": {
+        "options": {}
+      }
+    },
+    {
+      "id": "a1b2c3d4-0041-4000-8000-000000000041",
+      "name": "Chuẩn hóa Chat Test",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1680,
-        -16
+        1040,
+        440
       ],
       "parameters": {
         "assignments": {
           "assignments": [
             {
-              "id": "vision-chat-input",
-              "name": "chatInput",
-              "value": "={{ ($('Có phải lượt cuối?').item.json.chatInput ? $('Có phải lượt cuối?').item.json.chatInput + '\\n' : '') + '[Khách gửi ảnh mẫu trang phục - Phân tích Gemini Vision]: ' + ($json.content?.parts?.[0]?.text || $json.text || $json.output || JSON.stringify($json)) }}",
-              "type": "string"
-            },
-            {
-              "id": "vision-thread-id",
+              "id": "test-thread-id",
               "name": "threadId",
-              "value": "={{ $('Có phải lượt cuối?').item.json.threadId }}",
+              "value": "={{ 'test-' + ($json.sessionId || 'local') }}",
               "type": "string"
             },
             {
-              "id": "vision-sender-name",
-              "name": "senderName",
-              "value": "={{ $('Có phải lượt cuối?').item.json.senderName }}",
+              "id": "test-chat-input",
+              "name": "chatInput",
+              "value": "={{ String($json.chatInput || '').trim() }}",
               "type": "string"
+            },
+            {
+              "id": "test-sender-name",
+              "name": "senderName",
+              "value": "Khách Test",
+              "type": "string"
+            },
+            {
+              "id": "test-image-url",
+              "name": "imageUrl",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "test-has-image",
+              "name": "hasUserImage",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "test-flag",
+              "name": "isChatTest",
+              "value": true,
+              "type": "boolean"
             }
           ]
         },
@@ -543,26 +340,106 @@
       }
     },
     {
-      "id": "a1b2c3d4-0026-4000-8000-000000000026",
-      "name": "Kiểm tra Mute & Lệnh /bot on",
+      "id": "a1b2c3d4-0032-4000-8000-000000000032",
+      "name": "Đọc Skill & Data Công Ty",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        448,
+        1456,
         208
       ],
       "parameters": {
-        "jsCode": "const items = $input.all();\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.mutedThreads) staticData.mutedThreads = {};\nif (!staticData.recentBotReplies) staticData.recentBotReplies = [];\n\nconst now = Date.now();\nconst out = [];\n\nfor (const item of items) {\n  const j = item.json || {};\n  const threadId = String(\n    j.message?.threadId || j.threadId || j.data?.threadId || j.message?.data?.uidFrom || j.uidFrom || j.data?.uidFrom || ''\n  );\n  const isSelf = Boolean(j.message?.isSelf ?? j.isSelf ?? j.data?.isSelf ?? false);\n  const rawText = (\n    typeof j.message?.data?.content === 'object'\n      ? (j.message?.data?.content?.title || '')\n      : (j.message?.data?.content ?? j.text ?? j.data?.content ?? j.content ?? (typeof j.message === 'string' ? j.message : '') ?? '')\n  ).toString().trim();\n\n  // 1. Chặn tin nhắn echo do chính bot vừa gửi (tránh lặp vô hạn)\n  if (isSelf && rawText) {\n    const isBotEcho =\n      rawText.includes('[BOT]') ||\n      staticData.recentBotReplies.some(r => (now - r.ts) < 60000 && r.text === rawText);\n    if (isBotEcho) {\n      continue;\n    }\n  }\n\n  // 2. Nếu tin nhắn là /bot on: Xóa threadId khỏi mutedThreads và dừng luồng ngay lập tức\n  if (rawText.toLowerCase() === '/bot on') {\n    if (threadId) {\n      delete staticData.mutedThreads[threadId];\n      if (staticData.queues) delete staticData.queues[threadId];\n    }\n    continue;\n  }\n\n  // 3. Nếu threadId có trong mutedThreads và tin nhắn không phải /bot on: Dừng luồng ngay lập tức\n  if (threadId && staticData.mutedThreads[threadId]) {\n    continue;\n  }\n\n  out.push({ json: { ...j, _botBlocked: false } });\n}\n\nreturn out;"
+        "jsCode": "const fs = require('fs');\nconst items = $input.all();\nif (!globalThis.__sandDocsCache) globalThis.__sandDocsCache = {};\n\nfunction readCachedText(filePath, fallbackMsg) {\n  try {\n    const stat = fs.statSync(filePath);\n    const cached = globalThis.__sandDocsCache[filePath];\n    if (cached && cached.mtimeMs === stat.mtimeMs) return cached.data;\n    const data = fs.readFileSync(filePath, 'utf8').trim();\n    globalThis.__sandDocsCache[filePath] = { mtimeMs: stat.mtimeMs, data };\n    return data;\n  } catch (e) {\n    return fallbackMsg + ': ' + e.message;\n  }\n}\n\nconst skillMd = readCachedText('/home/node/.n8n/skill.md', 'Không đọc được file /home/node/.n8n/skill.md');\nconst dataCompanyMd = readCachedText('/home/node/.n8n/data_company.md', 'Không đọc được file /home/node/.n8n/data_company.md');\n\nreturn items.map(item => ({\n  json: {\n    ...item.json,\n    skillMd,\n    dataCompanyMd\n  }\n}));"
       }
     },
     {
-      "id": "a1b2c3d4-0027-4000-8000-000000000027",
-      "name": "Bot đang mở?",
+      "id": "e6965d6f-2523-4ed6-8155-e80f0ae8b17c",
+      "name": "Đọc File Sản Phẩm Clean",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1648,
+        208
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst items = $input.all();\nif (!globalThis.__sandDataCache) globalThis.__sandDataCache = {};\n\nfunction readCachedJson(filePath, defaultVal) {\n  try {\n    const stat = fs.statSync(filePath);\n    const cached = globalThis.__sandDataCache[filePath];\n    if (cached && cached.mtimeMs === stat.mtimeMs) return { data: cached.data, error: '' };\n    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));\n    globalThis.__sandDataCache[filePath] = { mtimeMs: stat.mtimeMs, data: parsed };\n    return { data: parsed, error: '' };\n  } catch (e) {\n    return { data: defaultVal, error: `Không đọc được ${filePath}: ${e.message}` };\n  }\n}\n\nlet prodRes = readCachedJson('/home/node/.n8n/sandoutfit_rag_index.json', null);\nif (!Array.isArray(prodRes.data)) {\n  prodRes = readCachedJson('/home/node/.n8n/sandoutfit_products_clean.json', []);\n}\nconst colRes = readCachedJson('/home/node/.n8n/collections_map.json', []);\nconst taxRes = readCachedJson('/home/node/.n8n/rag_attributes_taxonomy.json', {});\n\nreturn items.map(item => ({\n  json: {\n    ...item.json,\n    productsList: Array.isArray(prodRes.data) ? prodRes.data : [],\n    collectionsMap: Array.isArray(colRes.data) ? colRes.data : [],\n    ragTaxonomy: (taxRes.data && typeof taxRes.data === 'object') ? taxRes.data : {},\n    productsLoadError: [prodRes.error, colRes.error, taxRes.error].filter(Boolean).join(' | ')\n  }\n}));"
+      }
+    },
+    {
+      "id": "c04f4275-55ad-4d2e-8f28-30c354afc856",
+      "name": "Lọc Sản Phẩm Thông Minh (Pre-filter)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        208
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst items = $input.all();\nconst STATE_PATH = '/home/node/.n8n/bot_state.json';\nconst staticData = $getWorkflowStaticData('global');\n\nfunction nfc(s) {\n  return String(s || '').normalize('NFC');\n}\n\nfunction normVi(s) {\n  return nfc(s)\n    .normalize('NFD')\n    .replace(/[\\u0300-\\u036f]/g, '')\n    .replace(/[đĐ]/g, 'd')\n    .replace(/['’‘\\-_/]/g, ' ')\n    .toLowerCase()\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nfunction loadState() {\n  let st = null;\n  try {\n    if (fs.existsSync(STATE_PATH)) st = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));\n  } catch (e) {}\n  if (!st || typeof st !== 'object') {\n    st = {\n      mutedThreads: staticData.mutedThreads || {},\n      queues: staticData.queues || {},\n      recentBotReplies: staticData.recentBotReplies || {},\n      lastTopK: staticData.lastTopK || {},\n      pendingHandoff: staticData.pendingHandoff || {}\n    };\n  }\n  if (!st.lastTopK || typeof st.lastTopK !== 'object') st.lastTopK = {};\n  if (!st.pendingHandoff || typeof st.pendingHandoff !== 'object') st.pendingHandoff = {};\n  return st;\n}\n\nfunction saveSessionTopK(threadId, payloadObj) {\n  if (!threadId) return;\n  const st = loadState();\n  st.lastTopK[threadId] = { ts: Date.now(), ...payloadObj };\n  staticData.lastTopK = st.lastTopK;\n  try { fs.writeFileSync(STATE_PATH, JSON.stringify(st), 'utf8'); } catch (e) {}\n}\n\nfunction getSessionTopK(threadId, savedMem) {\n  if (!threadId) return null;\n  const st = loadState();\n  const entry = st.lastTopK[threadId];\n  if (entry && Array.isArray(entry.items) && Date.now() - (entry.ts || 0) <= 60 * 60 * 1000) {\n    return entry;\n  }\n  if (savedMem && (Array.isArray(savedMem.lastResults) && savedMem.lastResults.length || savedMem.activeProduct)) {\n    return {\n      items: (savedMem.lastResults || []).slice(savedMem.pageOffset || 0, (savedMem.pageOffset || 0) + 4),\n      allItems: savedMem.lastResults || (savedMem.activeProduct ? [savedMem.activeProduct] : []),\n      activeProduct: savedMem.activeProduct || null,\n      offset: savedMem.pageOffset || 0,\n      queryContext: savedMem.queryContext || {},\n      browseUrl: savedMem.queryContext?.browseUrl || '',\n      priceRange: savedMem.queryContext?.priceRange || ''\n    };\n  }\n  return null;\n}\n\nfunction setPendingHandoff(threadId, val) {\n  if (!threadId) return;\n  const st = loadState();\n  if (val) st.pendingHandoff[threadId] = { ts: Date.now(), ...val };\n  else delete st.pendingHandoff[threadId];\n  staticData.pendingHandoff = st.pendingHandoff;\n  try { fs.writeFileSync(STATE_PATH, JSON.stringify(st), 'utf8'); } catch (e) {}\n}\n\nfunction getPendingHandoff(threadId, savedMem) {\n  if (!threadId) return null;\n  const st = loadState();\n  const p = st.pendingHandoff[threadId];\n  if (p && Date.now() - (p.ts || 0) <= 20 * 60 * 1000) return p;\n  if (savedMem?.pendingHandoff) return savedMem.pendingHandoff;\n  return null;\n}\n\nfunction buildFullUrl(u) {\n  const s = String(u || '').trim();\n  if (!s) return '';\n  if (/^https?:\\/\\//i.test(s)) return s;\n  return 'https://sandoutfit.com/products/' + s.replace(/^\\/?(products\\/)?/, '');\n}\n\nfunction buildFullImg(i) {\n  let s = String(i || '').trim();\n  if (!s) return '';\n  if (s.startsWith('//')) s = 'https:' + s;\n  else if (s.startsWith('http://')) s = 'https://' + s.slice(7);\n  else if (!/^https?:\\/\\//i.test(s)) {\n    s = 'https://cdn.hstatic.net/products/200000774833/' + s.replace(/^\\/+/, '');\n  }\n  return s.replace(/ /g, '%20');\n}\n\nfunction shortName(rawName, maxLen = 40) {\n  let s = nfc(rawName || '').trim();\n  if (!s) return 'Mẫu Sand Outfit';\n  const isSet = /outfit\\s+phối\\s+sẵn/i.test(s);\n  s = s.replace(/^OUTFIT\\s+PHỐI\\s+SẴN\\s*\\(?/i, '').replace(/\\)\\s*$/, '').trim();\n  s = s.replace(/^[A-Z]{2,5}\\d{3,5}[A-Z]?\\s*[-–:]?\\s*/i, '').trim();\n  s = s.replace(/\\s*\\(kèm[^)]*\\)/gi, '').replace(/\\s*phối\\s*\\)/gi, '').replace(/\\s*phối\\s*$/i, '').trim();\n  s = s.replace(/\\s+/g, ' ');\n  if (isSet && s.length < maxLen - 6) s += ' (Set)';\n  if (s.length > maxLen) {\n    const cut = s.slice(0, maxLen).replace(/\\s+\\S*$/, '').trim();\n    s = cut || s.slice(0, maxLen);\n  }\n  return s;\n}\n\nfunction shortPrice(p) {\n  if (p && typeof p.p === 'number' && p.p > 0) {\n    if (p.p_max && p.p_max > p.p && p.p_max <= p.p * 8) {\n      return `${p.p}k (set ${p.p_max}k)`;\n    }\n    return `${p.p}k`;\n  }\n  const m = String(p?.g || '').match(/(\\d+)\\s*k\\b/i);\n  return m ? `${m[1]}k` : 'liên hệ';\n}\n\nfunction parsePartsList(gStr) {\n  return String(gStr || '').split('|').map(s => s.trim()).filter(Boolean).map(raw => {\n    const m = raw.match(/^(.*?):\\s*(\\d+)\\s*k\\b/i);\n    if (m) {\n      const cleanN = m[1].replace(/^[A-Z]{2,5}\\d{3,5}[A-Z]?\\s+/i, '').trim();\n      return { n: cleanN || m[1].trim(), p: `${m[2]}k` };\n    }\n    return { n: raw, p: '' };\n  });\n}\n\nfunction extractMainPriceK(gStr, categoryStr) {\n  const parts = String(gStr || '').split('|').map(s => s.trim()).filter(Boolean);\n  if (!parts.length) return null;\n  const isAccCat = /(?:dao cu|phu kien)/i.test(normVi(categoryStr || ''));\n  let targetParts = parts;\n  if (!isAccCat && parts.length > 1) {\n    const mainParts = parts.filter(p =>\n      /(?:bộ|áo|váy|set|trang phục|đầm|vest|yếm|hán phục|cổ phục|kimono|hanbok|sườn xám|nhật bình|ngũ thân|bà ba|tứ thân|jumpsuit)/i.test(p) &&\n      !/(?:khăn|xích|vòng|đai|nịt|mặt nạ|ô dù|quạt|găng tay|vớ|tất|cài tóc|nón|mấn|guốc|boot|giày|cành|cỏ|trống|giỏ|nia|súng|búa|khiên|rìu)/i.test(p)\n    );\n    targetParts = mainParts.length ? mainParts : [parts[0]];\n  }\n  const matches = targetParts.join('|').match(/(\\d+)\\s*k\\b/gi) || [];\n  const nums = matches.map(m => parseInt(m, 10)).filter(n => !Number.isNaN(n) && n > 0);\n  if (nums.length) return Math.min(...nums);\n  const allMatches = String(gStr || '').match(/(\\d+)\\s*k\\b/gi) || [];\n  const allNums = allMatches.map(m => parseInt(m, 10)).filter(n => !Number.isNaN(n) && n > 0);\n  return allNums.length ? Math.min(...allNums) : null;\n}\n\nfunction normalizeProductRecord(p) {\n  const rawImgs = Array.isArray(p.imgs) && p.imgs.length ? p.imgs : (p.i ? [p.i] : []);\n  const imgs = [...new Set(rawImgs.map(buildFullImg).filter(Boolean))].slice(0, 3);\n  const mainP = (typeof p.p === 'number' && p.p > 0) ? p.p : extractMainPriceK(p.g, p.c);\n  const rec = {\n    id: p.id || '',\n    sku: p.sku || '',\n    skus: Array.isArray(p.skus) ? p.skus : (p.sku ? [p.sku] : []),\n    n: nfc(p.n),\n    sn: shortName(p.n, 40),\n    c: nfc(p.c || ''),\n    m: nfc(p.m || ''),\n    g: nfc(p.g || ''),\n    p: mainP,\n    p_max: (typeof p.p_max === 'number' && p.p_max > 0) ? p.p_max : null,\n    buy: (typeof p.buy === 'number' && p.buy > 0) ? p.buy : null,\n    t: nfc(p.t || ''),\n    mat: Array.isArray(p.mat) ? p.mat : [],\n    gen: Array.isArray(p.gen) ? p.gen : [],\n    u: nfc(p.u || ''),\n    full_url: buildFullUrl(p.u),\n    full_img: imgs[0] || '',\n    imgs\n  };\n  rec.gp = shortPrice(rec);\n  return rec;\n}\n\nfunction formatTopKMessage(pageItems, { priceRange, browseUrl, hasMore, isNextPage = false }) {\n  const header = isNextPage\n    ? 'dạ đây là các mẫu tiếp theo bên em nha bạn:'\n    : (priceRange ? `dạ mẫu bên em giá thuê từ ${priceRange} nha bạn:` : 'dạ bên em có mấy mẫu phù hợp nè bạn:');\n  const lines = pageItems.map((it, idx) => `${idx + 1}. ${it.sn || shortName(it.n)} — ${it.gp || shortPrice(it)}`);\n  const footerParts = [];\n  footerParts.push(`ưng mẫu nào nhắn số 1-${pageItems.length} em gửi link chi tiết`);\n  if (hasMore) footerParts.push('hoặc nhắn \"xem thêm\" để xem tiếp mẫu khác nha');\n  else if (browseUrl) footerParts.push(`xem thêm tại ${browseUrl} nha`);\n  else footerParts.push('nha bạn');\n  let msg = `${header}\\n${lines.join('\\n')}\\n${footerParts.join(', ')}`;\n  if (!hasMore ? false : Boolean(browseUrl)) {\n    msg += ` (${browseUrl})`;\n  }\n  return msg;\n}\n\nfunction buildSimilarPool(anchorItem, extraVisualItems, list) {\n  const pool = [];\n  const seen = new Set();\n  if (anchorItem?.u) seen.add(anchorItem.u);\n  const targetCatNorm = normVi(anchorItem?.c || '');\n  const targetColor = normVi(anchorItem?.m || '');\n  const anchorWords = new Set(normVi(anchorItem?.sn || anchorItem?.n || '').split(' ').filter(w => w.length >= 2));\n\n  // 1. Prioritize same-category visual matches first (so Tứ Thân returns Tứ Thân, Áo Dài returns Áo Dài)\n  const crossCatVisual = [];\n  for (const v of (extraVisualItems || [])) {\n    const nv = v.sn ? v : normalizeProductRecord(v);\n    if (!nv.u || seen.has(nv.u)) continue;\n    const vCat = normVi(nv.c || '');\n    if (!targetCatNorm || vCat === targetCatNorm || vCat.includes(targetCatNorm) || targetCatNorm.includes(vCat)) {\n      seen.add(nv.u);\n      pool.push(nv);\n    } else {\n      crossCatVisual.push(nv);\n    }\n  }\n\n  // 2. Gather same-category items from catalog ranked by style/word/color similarity\n  const sameCat = [];\n  for (const rawP of (list || [])) {\n    if (!rawP || !rawP.u || seen.has(rawP.u)) continue;\n    const cNorm = normVi(rawP.c || '');\n    const nNorm = normVi(rawP.n || '');\n    let simScore = 0;\n    if (targetCatNorm && cNorm === targetCatNorm) simScore += 55;\n    else if (targetCatNorm && (cNorm.includes(targetCatNorm) || targetCatNorm.includes(cNorm))) simScore += 25;\n    for (const w of anchorWords) {\n      if (nNorm.includes(w)) simScore += 8;\n    }\n    if (targetColor && normVi(rawP.m || '').includes(targetColor)) simScore += 15;\n    if (simScore >= 25) sameCat.push({ simScore, rawP });\n  }\n  sameCat.sort((a, b) => b.simScore - a.simScore);\n  for (const s of sameCat) {\n    if (pool.length >= 36) break;\n    const nr = normalizeProductRecord(s.rawP);\n    if (nr.u && !seen.has(nr.u)) {\n      seen.add(nr.u);\n      pool.push(nr);\n    }\n  }\n  // 3. Append cross-category visual lookalikes at tail if space remains\n  for (const cv of crossCatVisual) {\n    if (pool.length >= 40) break;\n    if (cv.u && !seen.has(cv.u)) { seen.add(cv.u); pool.push(cv); }\n  }\n  return pool;\n}\n\nfunction escapeRe(s) {\n  return s.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\n}\n\nfunction hasExactNfcWord(nfcLower, word) {\n  const re = new RegExp('(?:^|[\\\\s,.;:!?/()\\\\[\\\\]-])' + escapeRe(word) + '(?:$|[\\\\s,.;:!?/()\\\\[\\\\]-])', 'iu');\n  return re.test(nfcLower);\n}\n\nfunction hasNormWord(normText, kwNorm) {\n  const re = new RegExp('(?:^|[\\\\s,.;:!?/()\\\\[\\\\]-])' + escapeRe(kwNorm) + '(?:$|[\\\\s,.;:!?/()\\\\[\\\\]-])', 'i');\n  return re.test(normText);\n}\n\nconst AMBIGUOUS_UNACCENTED_TYPES = new Set(['múa', 'vấn', 'mấn', 'đầm', 'váy', 'lính', 'tết', 'nón']);\n\nfunction matchKeywords(nfcLower, normText, dict) {\n  const found = [];\n  const sortedDict = [...dict].sort((a, b) => normVi(b).length - normVi(a).length);\n  for (const kw of sortedDict) {\n    const kwNorm = normVi(kw);\n    if (!kwNorm) continue;\n    const exactMatch = hasExactNfcWord(nfcLower, kw);\n    const normMatch = !AMBIGUOUS_UNACCENTED_TYPES.has(kw) && hasNormWord(normText, kwNorm);\n    if (exactMatch || normMatch) {\n      if (!found.some(f => f !== kw && normVi(f).includes(kwNorm))) {\n        found.push(kw);\n      }\n    }\n  }\n  return found;\n}\n\nfunction detectColorsSmart(nfcLower, normText, detectedTypes, detectedMaterials, safeColors, ambiguousColors) {\n  const found = matchKeywords(nfcLower, normText, safeColors);\n  const hasContextBefore = (kwNorm) => {\n    const prevTargets = ['mau', 'tong', 'tone', 'sac', 'vai', 'phoi', ...detectedTypes.map(normVi), ...detectedMaterials.map(normVi)];\n    for (const prev of prevTargets) {\n      const re = new RegExp('(?:^|\\\\s)' + escapeRe(prev) + '\\\\s+' + escapeRe(kwNorm) + '(?:$|\\\\s|[,.;:!?/()])', 'i');\n      if (re.test(normText)) return true;\n    }\n    return false;\n  };\n\n  for (const col of ambiguousColors) {\n    if (found.some(f => normVi(f).includes(normVi(col)))) continue;\n    if (col === 'đỏ') {\n      if (hasExactNfcWord(nfcLower, 'đỏ')) found.push('đỏ');\n      else if (hasContextBefore('do') && !/\\b(?:co|tim|xem|hoi|thue|mua)\\s+do\\b/i.test(normText)) found.push('đỏ');\n    } else if (col === 'be') {\n      if (hasExactNfcWord(nfcLower, 'be') && !/\\b(?:em\\s+be|be\\s+\\d+|cho\\s+be|be\\s+gai|be\\s+trai)\\b/i.test(normText)) {\n        if (hasContextBefore('be')) found.push('be');\n      }\n    } else if (col === 'kem') {\n      if (hasExactNfcWord(nfcLower, 'kem') && !/\\b(?:kem\\s+theo|di\\s+kem|co\\s+kem|kem\\s+non|kem\\s+phu\\s+kien)\\b/i.test(normText)) {\n        if (hasContextBefore('kem')) found.push('kem');\n      }\n    } else if (col === 'bạc') {\n      if (hasExactNfcWord(nfcLower, 'bạc') || hasContextBefore('bac')) found.push('bạc');\n    } else if (col === 'ghi') {\n      if (/\\b(?:mau\\s+ghi|xam\\s+ghi|ghi\\s+xam)\\b/i.test(normText)) found.push('ghi');\n    }\n  }\n  return found;\n}\n\nfunction parsePriceFilter(normText) {\n  let minP = null;\n  let maxP = null;\n  let preferCheapest = /\\b(?:re\\s+nhat|gia\\s+re|tiet\\s+kiem|binh\\s+dan|re\\s+hon|thap\\s+hon)\\b/i.test(normText);\n\n  const rangeM = normText.match(/(?:tu|khoang)?\\s*(\\d+)\\s*k?\\s*(?:den|toi|-)\\s*(\\d+)\\s*k/i);\n  if (rangeM) {\n    minP = parseInt(rangeM[1], 10);\n    maxP = parseInt(rangeM[2], 10);\n  } else {\n    const underM = normText.match(/(?:duoi|toi\\s+da|khong\\s+qua|<|<=|tam\\s+duoi)\\s*(\\d+)\\s*k/i);\n    if (underM) maxP = parseInt(underM[1], 10);\n\n    const overM = normText.match(/(?:tren|tu|>|>=)\\s*(\\d+)\\s*k(?:\\s*tro\\s+len)?/i);\n    if (overM) minP = parseInt(overM[1], 10);\n\n    if (minP === null && maxP === null) {\n      const aroundM = normText.match(/(?:tam|khoang|gia)\\s*(\\d+)\\s*k/i);\n      if (aroundM) {\n        const val = parseInt(aroundM[1], 10);\n        minP = Math.max(0, val - 40);\n        maxP = val + 40;\n      }\n    }\n  }\n  return { minP, maxP, preferCheapest };\n}\n\nfunction diversifyTop(scored, limit = 60) {\n  if (scored.length <= limit) return scored;\n  const picked = [];\n  const usedIdx = new Set();\n  const seenBuckets = new Set();\n\n  for (let i = 0; i < scored.length && picked.length < limit; i++) {\n    const p = scored[i];\n    const price = p.p || 0;\n    const priceBucket = price < 100 ? 'low' : price < 200 ? 'mid' : 'high';\n    const prefix = normVi(p.n).split(' ').slice(0, 3).join(' ');\n    const bucketKey = `${priceBucket}|${prefix}`;\n    if (!seenBuckets.has(bucketKey)) {\n      seenBuckets.add(bucketKey);\n      usedIdx.add(i);\n      picked.push(p);\n    }\n  }\n  for (let i = 0; i < scored.length && picked.length < limit; i++) {\n    if (!usedIdx.has(i)) picked.push(scored[i]);\n  }\n  return picked;\n}\n\nfunction matchCollections(normText, detectedTypes, detectedGenders, colMap) {\n  const cols = Array.isArray(colMap) ? colMap : [];\n  const scoredCols = [];\n  for (const col of cols) {\n    if (!col || !col.url) continue;\n    let score = 0;\n    const kws = Array.isArray(col.keywords) ? col.keywords : [];\n    const titleNorm = normVi(col.title || '');\n    for (const kw of kws) {\n      const kwNorm = normVi(kw);\n      if (!kwNorm) continue;\n      const re = new RegExp('(?:^|\\\\s|[,.;:!?/()])' + escapeRe(kwNorm) + '(?:$|\\\\s|[,.;:!?/()])', 'i');\n      if (re.test(normText)) score += kwNorm.split(' ').length * 25;\n    }\n    for (const t of detectedTypes) {\n      if (titleNorm.includes(normVi(t))) score += 15;\n    }\n    for (const g of detectedGenders) {\n      const gNorm = normVi(g === 'bé' ? 'trẻ em' : g);\n      if (titleNorm.includes(gNorm)) score += 20;\n    }\n    if (score > 0) {\n      scoredCols.push({\n        score: score + (Number(col.priority || 50) / 10),\n        title: col.title,\n        url: col.url,\n        count: col.count || 0\n      });\n    }\n  }\n  scoredCols.sort((a, b) => b.score - a.score);\n  return scoredCols.slice(0, 3).map(({ score, ...rest }) => rest);\n}\n\nconst DEFAULT_TYPES = [\n  'váy múa sen', 'váy sen', 'múa sen',\n  'tứ thân', 'bà ba', 'áo dài', 'váy yếm', 'yếm', 'vest', 'hiện đại', 'váy múa', 'múa',\n  'cổ trang', 'hán phục', 'việt phục', 'nhật bình', 'áo tấc', 'ngũ thân', 'giao lĩnh',\n  'dân tộc', 'khơ me', 'h mông', 'ê đê', 'chăm', 'thái lan', 'hanbok', 'kimono', 'yukata',\n  'sườn xám', 'cosplay', 'hóa trang', 'váy', 'đầm', 'áo khoác', 'jumpsuit', 'hầu đồng',\n  'chú hề', 'noel', 'tết', 'dạ hội', 'công sở', 'thể thao', 'học sinh', 'quân phục',\n  'lính', 'bộ đội', 'công an', 'bác sĩ', 'phù thủy', 'công chúa', 'hoàng tử', 'nữ hoàng',\n  'outfit', 'sơ mi', 'chân váy', 'boot', 'giày', 'nón', 'mấn', 'vấn', 'quạt', 'phụ kiện',\n  'đạo cụ', 'hiphop', 'kpop', 'disco', 'cổ động', 'flashmob', 'nhảy', 'biểu diễn',\n  'văn nghệ', 'cô dâu', 'chú rể', 'cao bồi', 'cướp biển', 'siêu nhân', 'tây tạng', 'ấn độ',\n  'âu lạc', 'mascot', 'bê tráp', 'bê lễ', 'áo gile', 'áo phao', 'maxi'\n];\nconst DEFAULT_SAFE_MATS = ['lụa', 'gấm', 'nhung', 'voan', 'kim sa', 'ánh kim', 'phi bóng', 'thổ cẩm', 'taffta', 'kaki', 'jean', 'ren', 'lưới', 'thun', 'lông'];\nconst DEFAULT_SAFE_COLORS = [\n  'xanh dương', 'xanh lá', 'xanh ngọc', 'xanh coban', 'xanh rêu', 'xanh đen',\n  'xanh than', 'xanh pastel', 'xanh biển', 'xanh két', 'xanh mint',\n  'vàng đồng', 'rượu vang', 'bã trầu', 'đỏ đô', 'đỏ tươi', 'đỏ mận',\n  'hồng phấn', 'hồng nhạt', 'trắng kem', 'trắng', 'đen', 'xanh', 'vàng',\n  'hồng', 'tím', 'cam', 'nâu', 'xám', 'nude', 'loang'\n];\nconst DEFAULT_AMBIG_COLORS = ['đỏ', 'be', 'kem', 'bạc', 'ghi'];\nconst DEFAULT_GENDERS = ['nam', 'nữ', 'cặp đôi', 'trẻ em', 'bé'];\nconst STOPWORDS = new Set([\n  'shop', 'cho', 'em', 'minh', 'ban', 'anh', 'chi', 'co', 'khong', 'ko', 'k',\n  'a', 'nha', 'nhe', 'voi', 'mau', 'nao', 'do', 'thue', 'mua', 'gia', 'bao',\n  'nhieu', 'xem', 'gui', 'hinh', 'can', 'tim', 'muon', 'lay', 'ngay',\n  'bo', 'cai', 'chiec', 'loai', 'kieu', 'trang', 'phuc', 'mac', 'di', 'the',\n  'duoc', 'khach', 'hoi', 've', 'cua', 'tu', 'van', 'giup', 'ne', 'sao', 'ca',\n  'thi', 'ben', 'nay', 'nhu', 'o', 'dau', 'may', 'gio', 'mo', 'cua',\n  'dut', 'kem', 'be', 'tuoi', 'si', 'le', 'check', 'kho', 'lich', 'coc', 'ship',\n  'da', 'vang', 'oi', 'nua', 'roi', 'chua', 'vay', 'nhi', 'ha', 'hen', 'dum', 'gium',\n  'tui', 'toi', 'cac', 'nhung', 'mot', 'vai', 'de', 'thu', 'khac', 'giong',\n  'kia', 'day', 'la', 'ma', 'nen', 'se', 'dang', 'hay', 'hoac', 'va', 'tai',\n  'tren', 'duoi', 'link', 'web', 'website', 'san', 'pham', 'dep', 're', 'it', 'tam', 'khoang', 'den',\n  'dia', 'chi', 'gio', 'mo', 'cua', 'quy', 'dinh', 'vat', 'hoa', 'don', 'giat', 'ui', 'doi', 'size',\n  'phu', 'thu', 'the', 'chan', 'giay', 'to', 'cccd', 'gplx', 'tien', 'mat', 'hotline', 'sdt', 'zalo',\n  'them', 'tiep', 'con', 'chon'\n]);\n\nreturn items.map(item => {\n  const { productsList, collectionsMap, ragTaxonomy, ...restJson } = item.json;\n  const list = Array.isArray(productsList) ? productsList : [];\n  const threadId = String(restJson.threadId || '').trim();\n  const rawInput = nfc(restJson.chatInput || '').trim();\n  const rawTextOnly = nfc(restJson.hasUserImage ? (restJson.rawUserText || '') : rawInput).trim();\n  const rawLower = rawTextOnly.toLowerCase();\n  const normRawOnly = normVi(rawTextOnly);\n\n  // === NON-OUTFIT GATE (Chặn ảnh xạo: screenshot chat, meme, hóa đơn, không phải trang phục) ===\n  if (restJson.hasUserImage && (restJson.visionIsOutfit === false || restJson.visualSearchRes?.is_likely_non_outfit === true)) {\n    const fastOut = JSON.stringify({\n      message: 'dạ hình này em thấy chưa phải ảnh trang phục ạ, bạn gửi giúp em ảnh mẫu đồ hoặc nhắn tên/màu đồ bạn cần tìm nha',\n      image_urls: []\n    });\n    return {\n      json: {\n        ...restJson,\n        fastPathReply: true,\n        fastPathType: 'NON_OUTFIT_IMAGE',\n        fastPathOutput: fastOut,\n        output: fastOut,\n        queryMode: 'NON_OUTFIT_IMAGE',\n        matchedCount: 0,\n        topProducts: [],\n        top5Products: []\n      }\n    };\n  }\n\n  // === SMART INTAKE (Phương án B): Khách hỏi còn đồ / giữ đồ / đặt cọc nhưng chưa nói ngày & số lượng ===\n  const hasStockOrBookIntent = /(?:còn\\s+đồ|còn\\s+hàng|còn\\s+không|check\\s+kho|tồn\\s+kho|còn\\s+lịch|lịch\\s+trống|giữ\\s+đồ|đặt\\s+cọc|chốt\\s+đơn)/i.test(rawLower);\n  const hasForceHandoff = /(?:ship\\s+tỉnh|giao\\s+tỉnh|đặt\\s+may|may\\s+đo|chiết\\s+khấu|khiếu\\s+nại)/i.test(rawLower);\n  const hasQtySignal = /(?:\\b\\d+\\s*(?:bộ|bo|cái|cai|chiếc|chiec|set|cặp|cap|đồ|do|người|nguoi)\\b|\\bmột\\s+(?:bộ|cặp|set)\\b|\\bchỉ\\s+1\\b)/i.test(normRawOnly);\n  const hasDateSignal = /(?:ngay\\s*\\d+|mung\\s*\\d+|thu\\s*[2-7]|chu\\s*nhat|cuoi\\s*tuan|hom\\s*nay|ngay\\s*mai|ngay\\s*mot|\\bmai\\b|\\bmot\\b|tuan\\s*sau|tuan\\s*toi|thang\\s*\\d+|\\d{1,2}\\s*[\\/\\-]\\s*\\d{1,2})/i.test(normRawOnly);\n  const prevPending = getPendingHandoff(threadId, restJson.savedMemory);\n\n  if (prevPending && (hasQtySignal || hasDateSignal || /\\bsize\\b|\\b\\d{2,3}\\s*kg\\b|\\b1m\\d{2}\\b/i.test(normRawOnly))) {\n    // Customer just answered the Smart Intake question -> immediately trigger SILENT_HANDOFF!\n    setPendingHandoff(threadId, null);\n    return {\n      json: {\n        ...restJson,\n        fastPathReply: true,\n        fastPathType: 'SMART_INTAKE_HANDOFF',\n        fastPathOutput: 'SILENT_HANDOFF',\n        output: 'SILENT_HANDOFF',\n        queryMode: 'SILENT_HANDOFF',\n        intakeSummary: { originalNeed: prevPending.need || '', details: rawTextOnly },\n        matchedCount: 0,\n        topProducts: [],\n        top5Products: []\n      }\n    };\n  }\n\n  if (hasStockOrBookIntent && !hasForceHandoff && (!hasQtySignal || !hasDateSignal)) {\n    const exactV = (restJson.hasUserImage && restJson.visualSearchRes?.confidence === 'high' && restJson.visualSearchRes?.results?.[0])\n      ? normalizeProductRecord(restJson.visualSearchRes.results[0])\n      : null;\n    if (exactV) {\n      const simPool = buildSimilarPool(exactV, restJson.visualSearchRes?.results?.slice(1), list);\n      saveSessionTopK(threadId, {\n        items: [exactV],\n        activeProduct: exactV,\n        allItems: [exactV, ...simPool],\n        offset: 0,\n        priceRange: exactV.gp,\n        browseUrl: exactV.full_url,\n        queryContext: { types: exactV.c ? [exactV.c] : [], colors: exactV.m ? [exactV.m] : [] }\n      });\n    }\n    const imgs = exactV ? (exactV.imgs && exactV.imgs.length ? exactV.imgs : (exactV.full_img ? [exactV.full_img] : [])).slice(0, 2) : [];\n    const prefixInfo = exactV ? `dạ mẫu ${exactV.sn} giá thuê ${exactV.gp} (${exactV.full_url}), ` : 'dạ ';\n    const askMsg = `${prefixInfo}để em báo kho check lịch chính xác bạn cho em xin ngày lấy đồ, số lượng cần thuê và size (chiều cao/cân nặng) nha ạ`;\n    setPendingHandoff(threadId, { need: exactV ? `${rawTextOnly} [Mẫu: ${exactV.sku} ${exactV.sn}]` : rawTextOnly });\n    const fastOut = JSON.stringify({ message: askMsg, image_urls: imgs });\n    return {\n      json: {\n        ...restJson,\n        fastPathReply: true,\n        fastPathType: 'SMART_INTAKE_ASK',\n        fastPathOutput: fastOut,\n        output: fastOut,\n        queryMode: 'SMART_INTAKE_ASK',\n        matchedCount: exactV ? 1 : 0,\n        topProducts: exactV ? [exactV] : [],\n        top5Products: exactV ? [exactV] : []\n      }\n    };\n  }\n  // If user moved on to another topic (not stock/booking and didn't provide date/qty), clear stale pendingHandoff\n  if (prevPending && !hasStockOrBookIntent && rawTextOnly.length > 3) {\n    setPendingHandoff(threadId, null);\n  }\n  const hasHandoffIntent = hasStockOrBookIntent || hasForceHandoff;\n\n  // === FAST-PATH 1: Khách chọn số 1-4 (hoặc \"cái đầu / tấm cuối\") từ lô vừa gửi ===\n  const savedSession = getSessionTopK(threadId, restJson.savedMemory);\n  const savedTopK = savedSession?.items || [];\n  let pickIdx = -1;\n  const numPickMatch = !restJson.hasUserImage && normRawOnly.match(/^(?:chon|so|mau|cai|bo|san pham|sp|tam)?\\s*([1-5])\\s*(?:nha|nhe|a|di|nao)?$/i);\n  if (numPickMatch) {\n    pickIdx = parseInt(numPickMatch[1], 10) - 1;\n  } else if (!restJson.hasUserImage && savedTopK.length > 0) {\n    if (/^(?:cai|tam|bo|mau)?\\s*(?:dau|dau tien|thu nhat)\\s*(?:nha|nhe|a)?$/i.test(normRawOnly)) pickIdx = 0;\n    else if (/^(?:cai|tam|bo|mau)?\\s*(?:thu hai|thu 2|giua)\\s*(?:nha|nhe|a)?$/i.test(normRawOnly)) pickIdx = 1;\n    else if (/^(?:cai|tam|bo|mau)?\\s*(?:thu ba|thu 3)\\s*(?:nha|nhe|a)?$/i.test(normRawOnly)) pickIdx = 2;\n    else if (/^(?:cai|tam|bo|mau)?\\s*(?:cuoi|cuoi cung|thu tu|thu 4)\\s*(?:nha|nhe|a)?$/i.test(normRawOnly)) pickIdx = savedTopK.length - 1;\n  }\n\n  if (pickIdx >= 0 && savedTopK[pickIdx] && !hasHandoffIntent) {\n    const picked = savedTopK[pickIdx];\n    const buyStr = picked.buy ? ` (mua đứt may đo từ 10 bộ, lẻ tham khảo ${picked.buy}k)` : '';\n    const msg = `dạ mẫu số ${pickIdx + 1} (${picked.sn || shortName(picked.n)}) giá thuê ${picked.gp || shortPrice(picked)} nha bạn${buyStr}, xem chi tiết tại ${picked.full_url} ạ, bạn cần mấy bộ và ngày mấy lấy ạ`;\n    const imgs = (picked.imgs && picked.imgs.length ? picked.imgs : (picked.full_img ? [picked.full_img] : [])).slice(0, 2);\n    const fastOut = JSON.stringify({ message: msg, image_urls: imgs });\n    return {\n      json: {\n        ...restJson,\n        fastPathReply: true,\n        fastPathType: 'PICK_TOPK',\n        fastPathOutput: fastOut,\n        output: fastOut,\n        queryMode: 'SPECIFIC_EXACT',\n        priceRange: picked.gp || '',\n        parentCollectionUrl: '',\n        searchUrl: '',\n        matchedCollections: [],\n        matchedCollectionsJson: '[]',\n        detectedKeywords: { pickNumber: pickIdx + 1, skus: picked.sku ? [picked.sku] : [] },\n        matchedCount: 1,\n        topProducts: [picked],\n        top5Products: [picked],\n        topProductsJson: JSON.stringify([picked], null, 2),\n        top5ProductsJson: JSON.stringify([picked], null, 2)\n      }\n    };\n  }\n\n  // === FAST-PATH 1b: Khách nhắn \"xem thêm / mẫu khác / gửi tiếp đi\" để phân trang lô 4 mẫu kế ===\n  const isPaginationNext = !restJson.hasUserImage && !hasHandoffIntent && savedSession?.allItems?.length > 1 &&\n    /^(?:xem\\s+them|them\\s+mau|con\\s+mau\\s+khac|mau\\s+khac|gui\\s+tiep|xem\\s+tiep|cho\\s+xem\\s+them|con\\s+nua\\s+khong|con\\s+k|con\\s+khong|next)(?:\\s+(?:nha|nhe|a|di|shop|ban))?$/i.test(normRawOnly);\n  if (isPaginationNext) {\n    const allItems = savedSession.allItems;\n    let nextOffset = (savedSession.offset || 0) + 4;\n    if (nextOffset >= allItems.length) nextOffset = 0;\n    const pageItems = allItems.slice(nextOffset, nextOffset + 4);\n    const hasMore = nextOffset + 4 < allItems.length;\n    const browseUrl = savedSession.browseUrl || '';\n    const msg = formatTopKMessage(pageItems, { priceRange: savedSession.priceRange || '', browseUrl, hasMore, isNextPage: true });\n    const imgs = pageItems.map(x => x.full_img).filter(Boolean);\n    saveSessionTopK(threadId, { ...savedSession, items: pageItems, offset: nextOffset });\n    const fastOut = JSON.stringify({ message: msg, image_urls: imgs });\n    return {\n      json: {\n        ...restJson,\n        fastPathReply: true,\n        fastPathType: 'PAGINATION_NEXT',\n        fastPathOutput: fastOut,\n        output: fastOut,\n        queryMode: 'RAG_TOP5',\n        hasMore,\n        priceRange: savedSession.priceRange || '',\n        parentCollectionUrl: browseUrl,\n        searchUrl: savedSession.searchUrl || '',\n        matchedCollections: [],\n        matchedCollectionsJson: '[]',\n        detectedKeywords: { pageOffset: nextOffset },\n        matchedCount: allItems.length,\n        topProducts: pageItems,\n        top5Products: pageItems,\n        topProductsJson: JSON.stringify(pageItems, null, 2),\n        top5ProductsJson: JSON.stringify(pageItems, null, 2)\n      }\n    };\n  }\n\n  // === FAST-PATH 1c: Khách hỏi mẫu tương tự (\"cho hỏi thêm vài mẫu giống như này đi\" / \"mẫu tương tự\") dựa trên trí nhớ phiên ===\n  const wantsSimilar = !restJson.hasUserImage && !hasHandoffIntent && savedSession &&\n    /(?:giong\\s+(?:nhu\\s+)?(?:nay|vay|the|do|mau\\s+nay)|tuong\\s+tu|tuong\\s+duong|nhu\\s+nay|nhu\\s+vay|them\\s+vai\\s+mau|con\\s+mau\\s+nao\\s+nua|mau\\s+khac\\s+giong)/i.test(normRawOnly);\n  if (wantsSimilar) {\n    const anchor = savedSession.activeProduct || savedTopK[0] || savedSession.allItems?.[0] || null;\n    let simPool = (savedSession.allItems || []).filter(x => !anchor?.u || x.u !== anchor.u);\n    if (simPool.length < 4 && anchor) {\n      const built = buildSimilarPool(anchor, simPool, list);\n      simPool = built;\n    }\n    if (simPool.length > 0) {\n      const simPage = simPool.slice(0, 4);\n      const hasMore = simPool.length > 4;\n      const prices = simPool.map(p => p.p).filter(v => typeof v === 'number' && v > 0);\n      const simRange = prices.length ? (Math.min(...prices) === Math.max(...prices) ? `${Math.min(...prices)}k` : `${Math.min(...prices)}k - ${Math.max(...prices)}k`) : (savedSession.priceRange || '');\n      const colHits = anchor?.c ? matchCollections(normVi(anchor.c), [], [], collectionsMap) : [];\n      const browseUrl = colHits[0]?.url || savedSession.browseUrl || '';\n      const msg = formatTopKMessage(simPage, { priceRange: simRange, browseUrl, hasMore, isNextPage: true });\n      const imgs = simPage.map(x => x.full_img).filter(Boolean);\n      saveSessionTopK(threadId, {\n        ...savedSession,\n        items: simPage,\n        allItems: simPool,\n        offset: 0,\n        priceRange: simRange,\n        browseUrl\n      });\n      const fastOut = JSON.stringify({ message: msg, image_urls: imgs });\n      return {\n        json: {\n          ...restJson,\n          fastPathReply: true,\n          fastPathType: 'SIMILAR_FROM_MEMORY',\n          fastPathOutput: fastOut,\n          output: fastOut,\n          queryMode: 'RAG_TOP5',\n          hasMore,\n          priceRange: simRange,\n          parentCollectionUrl: browseUrl,\n          searchUrl: '',\n          matchedCollections: colHits,\n          matchedCollectionsJson: JSON.stringify(colHits, null, 2),\n          detectedKeywords: { memoryAnchor: anchor?.sku || anchor?.sn || '' },\n          matchedCount: simPool.length,\n          topProducts: simPage,\n          top5Products: simPage,\n          topProductsJson: JSON.stringify(simPage, null, 2),\n          top5ProductsJson: JSON.stringify(simPage, null, 2)\n        }\n      };\n    }\n  }\n\n  // === FAST-PATH 2: Khách gửi link sandoutfit.com/products/<slug> ===\n  const urlSlugMatch = rawTextOnly.match(/sandoutfit\\.com\\/products\\/([a-z0-9\\-_%]+)/i);\n  if (urlSlugMatch && !hasHandoffIntent) {\n    const slugTarget = decodeURIComponent(urlSlugMatch[1]).toLowerCase().replace(/\\/+$/, '');\n    const foundRaw = list.find(p => String(p.u || '').toLowerCase() === slugTarget);\n    if (foundRaw) {\n      const found = normalizeProductRecord(foundRaw);\n      const buyNote = /\\bmua\\b/i.test(rawLower) ? ' còn mua đứt bên mình nhận may đo từ 10 bộ trở lên ạ' : '';\n      const matText = found.mat.length ? `, chất liệu ${found.mat.join(', ')}` : '';\n      const colorText = found.m ? `, màu ${found.m}` : '';\n      const wantsParts = /(?:thuê lẻ|giá lẻ|từng món|gồm những|tách lẻ)/i.test(rawLower);\n      const partsList = wantsParts ? parsePartsList(found.g) : [];\n      const partsText = partsList.length > 1\n        ? '\\ngiá thuê lẻ từng món:\\n' + partsList.map(pt => `- ${pt.n}: ${pt.p}`).join('\\n')\n        : '';\n      const msg = `dạ mẫu ${found.sn} bên em giá thuê ${found.gp}${colorText}${matText} nha bạn, link sản phẩm: ${found.full_url}${partsText}${buyNote}, bạn cần thuê mấy bộ và ngày mấy lấy ạ`;\n      const imgs = (found.imgs && found.imgs.length ? found.imgs : (found.full_img ? [found.full_img] : [])).slice(0, 2);\n      const simPool = buildSimilarPool(found, [], list);\n      saveSessionTopK(threadId, { items: [found], activeProduct: found, allItems: [found, ...simPool], offset: 0, priceRange: found.gp, browseUrl: found.full_url });\n      const fastOut = JSON.stringify({ message: msg, image_urls: imgs });\n      return {\n        json: {\n          ...restJson,\n          fastPathReply: true,\n          fastPathType: 'PRODUCT_URL_LOOKUP',\n          fastPathOutput: fastOut,\n          output: fastOut,\n          queryMode: 'SPECIFIC_EXACT',\n          priceRange: found.gp,\n          parentCollectionUrl: '',\n          searchUrl: '',\n          matchedCollections: [],\n          matchedCollectionsJson: '[]',\n          detectedKeywords: { productSlug: slugTarget, skus: found.sku ? [found.sku] : [] },\n          matchedCount: 1,\n          topProducts: [found],\n          top5Products: [found],\n          topProductsJson: JSON.stringify([found], null, 2),\n          top5ProductsJson: JSON.stringify([found], null, 2)\n        }\n      };\n    }\n  }\n\n  // === FAST-PATH 2b: Khách hỏi thuê lẻ từng món trong set vừa xem ===\n  if (!restJson.hasUserImage && !hasHandoffIntent && savedTopK.length > 0 && /(?:thue le|gia le|tung mon|tach le|gom nhung gi|chi lay ao|chi lay vay|khong lay giay|khong lay boot)/i.test(normRawOnly)) {\n    const targetItem = savedTopK.find(x => String(x.g || '').includes('|')) || savedTopK[0];\n    const partsList = parsePartsList(targetItem.g);\n    if (partsList.length > 1) {\n      const msg = `dạ mẫu ${targetItem.sn || shortName(targetItem.n)} có tách thuê lẻ từng món nha bạn:\\n` +\n        partsList.map(pt => `- ${pt.n}: ${pt.p}`).join('\\n') +\n        `\\nbạn xem thêm tại ${targetItem.full_url} ạ`;\n      const imgs = (targetItem.imgs || []).slice(0, 2);\n      const fastOut = JSON.stringify({ message: msg, image_urls: imgs });\n      return {\n        json: {\n          ...restJson,\n          fastPathReply: true,\n          fastPathType: 'COMBO_PARTS_DETAIL',\n          fastPathOutput: fastOut,\n          output: fastOut,\n          queryMode: 'SPECIFIC_EXACT',\n          priceRange: targetItem.gp || '',\n          matchedCount: 1,\n          topProducts: [targetItem],\n          top5Products: [targetItem]\n        }\n      };\n    }\n  }\n\n  // === RAG HYBRID SCORER ===\n  const CLOTHING_TYPES = Array.isArray(ragTaxonomy?.clothing_types) ? ragTaxonomy.clothing_types : DEFAULT_TYPES;\n  const ETHNIC_GROUPS = Array.isArray(ragTaxonomy?.ethnic_groups) ? ragTaxonomy.ethnic_groups : [];\n  const COUNTRIES = Array.isArray(ragTaxonomy?.countries_cultures) ? ragTaxonomy.countries_cultures : [];\n  const OCCASIONS = Array.isArray(ragTaxonomy?.occasions_concepts) ? ragTaxonomy.occasions_concepts : [];\n  const SAFE_MATS = Array.isArray(ragTaxonomy?.materials?.safe_materials) ? ragTaxonomy.materials.safe_materials : DEFAULT_SAFE_MATS;\n  const SAFE_COLORS = Array.isArray(ragTaxonomy?.colors?.safe_colors) ? ragTaxonomy.colors.safe_colors : DEFAULT_SAFE_COLORS;\n  const AMBIG_COLORS = Array.isArray(ragTaxonomy?.colors?.ambiguous_colors) ? ragTaxonomy.colors.ambiguous_colors : DEFAULT_AMBIG_COLORS;\n  const GENDERS = Array.isArray(ragTaxonomy?.target_audience) ? ragTaxonomy.target_audience : DEFAULT_GENDERS;\n\n  const baseText = restJson.hasUserImage\n    ? `${restJson.rawUserText || ''} ${restJson.visionKeywords || ''}`.trim()\n    : rawInput;\n\n  const chatNfcLower = nfc(baseText).toLowerCase();\n  const chatNorm = normVi(chatNfcLower);\n\n  const detectedSkus = [...new Set((chatNfcLower.match(/\\b[a-z]{2,5}\\d{3,5}[a-z]?\\b/gi) || []).map(s => s.toUpperCase()))];\n  let detectedTypes = matchKeywords(chatNfcLower, chatNorm, [...new Set([...CLOTHING_TYPES, ...ETHNIC_GROUPS, ...COUNTRIES, ...OCCASIONS])]);\n  const ETHNIC_NEED_PREFIX = Array.isArray(ragTaxonomy?.ethnic_groups_need_prefix) ? ragTaxonomy.ethnic_groups_need_prefix : [];\n  for (const eg of ETHNIC_NEED_PREFIX) {\n    const egNorm = normVi(eg);\n    if (new RegExp(`(?:dan\\\\s+toc|nguoi)\\\\s+${escapeRe(egNorm)}(?:$|\\\\s|[,.;:!?/()])`, 'i').test(chatNorm)) {\n      if (!detectedTypes.includes(eg)) detectedTypes.push(eg);\n    }\n  }\n  if (detectedTypes.length === 0 && /\\b(?:vay|do|trang\\s+phuc)\\s+mua\\b/i.test(chatNorm)) detectedTypes.push('múa');\n  if (detectedTypes.length === 0 && /\\b(?:van\\s+toc|doi\\s+van)\\b/i.test(chatNorm)) detectedTypes.push('vấn');\n  if (detectedTypes.length === 0 && /\\b(?:vay\\s+xoe|vay\\s+sen|vay\\s+mua|vay\\s+yem|chan\\s+vay)\\b/i.test(chatNorm)) detectedTypes.push('váy');\n\n  const detectedMaterials = matchKeywords(chatNfcLower, chatNorm, SAFE_MATS);\n  if (/\\b(?:ao|quan|vay|chat|vai|bang|do|giay|boot)\\s+da\\b/i.test(chatNorm) || /\\bda\\s+(?:bong|lon|ca|ran)\\b/i.test(chatNorm)) {\n    detectedMaterials.push('da');\n  }\n  if (hasExactNfcWord(chatNfcLower, 'tơ') || /\\b(?:vai|lua|ao\\s+dai)\\s+to\\b/i.test(chatNorm)) {\n    detectedMaterials.push('tơ');\n  }\n  const detectedGenders = matchKeywords(chatNfcLower, chatNorm, GENDERS).filter(g => {\n    if (g === 'nam' && !hasExactNfcWord(chatNfcLower, 'nam') && /\\b(?:\\d+|nhieu|hang)\\s+nam\\b/i.test(chatNorm)) return false;\n    return true;\n  });\n  let detectedColors = detectColorsSmart(chatNfcLower, chatNorm, detectedTypes, detectedMaterials, SAFE_COLORS, AMBIG_COLORS);\n  const priceFilter = parsePriceFilter(chatNorm);\n\n  // Context Refinement: khách hỏi \"có cái nào giống vậy dưới 150k không\" / \"màu tím thì sao\" sau khi vừa xem mẫu\n  if (!restJson.hasUserImage && detectedTypes.length === 0 && detectedSkus.length === 0 && savedSession?.queryContext?.types?.length > 0 &&\n      (priceFilter.minP !== null || priceFilter.maxP !== null || priceFilter.preferCheapest || detectedColors.length > 0 || detectedMaterials.length > 0)) {\n    detectedTypes = [...savedSession.queryContext.types];\n    if (detectedColors.length === 0 && savedSession.queryContext.colors?.length > 0 && (priceFilter.minP !== null || priceFilter.maxP !== null || priceFilter.preferCheapest)) {\n      detectedColors = [...savedSession.queryContext.colors];\n    }\n  }\n\n  const usedNormWords = new Set(\n    [...detectedTypes, ...detectedMaterials, ...detectedGenders, ...detectedColors, ...detectedSkus]\n      .flatMap(k => normVi(k).split(/\\s+/))\n  );\n  const extraKws = chatNorm\n    .replace(/[^\\p{L}\\p{N}\\s]/gu, ' ')\n    .split(/\\s+/)\n    .filter(w => w.length >= 2 && !/^\\d+k?$/.test(w) && !STOPWORDS.has(w) && !usedNormWords.has(w));\n\n  const matchedCollections = matchCollections(chatNorm, detectedTypes, detectedGenders, collectionsMap);\n  const userWantsAccessory = detectedTypes.some(t => /(?:đạo cụ|phụ kiện|mấn|vấn|quạt|nón|giày|boot|tóc giả)/i.test(t));\n  const BROAD_GROUP_TYPES = new Set(['dân tộc', 'việt phục', 'cổ phục', 'các nước', 'truyền thống', 'trang phục truyền thống', 'hóa trang', 'cosplay', 'đạo cụ', 'phụ kiện']);\n  const specificTypes = detectedTypes.filter(t => !BROAD_GROUP_TYPES.has(t));\n  const requiredTypes = specificTypes.length > 0 ? specificTypes : detectedTypes;\n  const wantsThaiEthnic = detectedTypes.includes('thái') && !detectedTypes.includes('thái lan');\n\n  function scoreCatalog({ requireMaterial = true, requireColor = true, requireGender = true } = {}) {\n    const res = [];\n    for (const rawP of list) {\n      if (!rawP || !rawP.n) continue;\n      const p = normalizeProductRecord(rawP);\n      const nNfc = p.n.toLowerCase();\n      const cNfc = p.c.toLowerCase();\n      const mNfc = p.m.toLowerCase();\n      const tNfc = p.t.toLowerCase();\n\n      const nNorm = normVi(nNfc);\n      const cNorm = normVi(cNfc);\n      const mNorm = normVi(mNfc);\n      const tNorm = normVi(tNfc);\n\n      if (!userWantsAccessory && detectedSkus.length === 0 && detectedTypes.length > 0) {\n        if (/(?:đạo cụ|phụ kiện)/i.test(cNfc)) continue;\n      }\n      if (wantsThaiEthnic && (nNorm.includes('thai lan') || cNorm.includes('thai lan') || nNorm.includes('kho me'))) {\n        continue;\n      }\n\n      let skuScore = 0, typeScore = 0, requiredTypeScore = 0, colorScore = 0, materialScore = 0, genderScore = 0, extraScore = 0;\n\n      for (const sku of detectedSkus) {\n        if (p.sku === sku || (Array.isArray(p.skus) && p.skus.includes(sku)) || nNorm.includes(sku.toLowerCase())) {\n          skuScore += 220;\n        }\n      }\n\n      for (const t of detectedTypes) {\n        const kwNorm = normVi(t);\n        let hitScore = 0;\n        if (hasExactNfcWord(nNfc, t)) hitScore += 32;\n        else if (hasNormWord(nNorm, kwNorm)) hitScore += 22;\n        if (hasExactNfcWord(cNfc, t)) hitScore += 22;\n        else if (hasNormWord(cNorm, kwNorm)) hitScore += 15;\n        if (hasNormWord(tNorm, kwNorm)) hitScore += 14;\n        if (hitScore === 0 && hasNormWord(mNorm, kwNorm)) hitScore += 5;\n\n        typeScore += hitScore;\n        if (requiredTypes.includes(t)) requiredTypeScore += hitScore;\n      }\n\n      for (const col of detectedColors) {\n        const colNorm = normVi(col);\n        const isAmbigCol = AMBIG_COLORS.includes(col);\n        if (mNfc === col) colorScore += 45;\n        else if (hasExactNfcWord(mNfc, col)) colorScore += 30;\n        else if (!isAmbigCol && hasNormWord(mNorm, colNorm)) colorScore += 18;\n        if (hasExactNfcWord(nNfc, col)) colorScore += 20;\n        else if (!isAmbigCol && hasNormWord(nNorm, colNorm)) colorScore += 12;\n        if (hasExactNfcWord(tNfc, col)) colorScore += 10;\n        else if (!isAmbigCol && hasNormWord(tNorm, colNorm)) colorScore += 8;\n      }\n\n      for (const mat of detectedMaterials) {\n        const matNorm = normVi(mat);\n        const isAmbigMat = mat === 'da' || mat === 'tơ';\n        if (hasExactNfcWord(nNfc, mat) || (!isAmbigMat && hasNormWord(nNorm, matNorm))) {\n          materialScore += 45;\n        } else if (p.mat.includes(mat) || (!isAmbigMat && hasNormWord(tNorm, matNorm))) {\n          materialScore += 15;\n        }\n      }\n\n      for (const g of detectedGenders) {\n        const gTarget = (g === 'bé' || g === 'trẻ em') ? 'trẻ em' : g;\n        const gNorm = normVi(gTarget);\n        if (p.gen.includes(gTarget) || hasNormWord(nNorm, gNorm) || hasNormWord(cNorm, gNorm) || hasNormWord(tNorm, gNorm)) {\n          genderScore += 25;\n        }\n      }\n\n      for (const kw of extraKws) {\n        if (hasNormWord(nNorm, kw)) extraScore += 8;\n        if (hasNormWord(cNorm, kw)) extraScore += 5;\n        if (hasNormWord(mNorm, kw)) extraScore += 6;\n        if (hasNormWord(tNorm, kw)) extraScore += 6;\n      }\n\n      if (detectedSkus.length === 0 && requiredTypes.length > 0 && requiredTypeScore === 0) continue;\n      if (requireColor && detectedSkus.length === 0 && detectedColors.length > 0 && colorScore === 0) continue;\n      if (requireMaterial && detectedSkus.length === 0 && detectedMaterials.length > 0 && materialScore === 0) continue;\n      if (requireGender && detectedSkus.length === 0 && detectedGenders.length > 0) {\n        if (genderScore === 0) continue;\n        const wantsNu = detectedGenders.includes('nữ') && !detectedGenders.includes('nam');\n        const wantsNam = detectedGenders.includes('nam') && !detectedGenders.includes('nữ');\n        if (wantsNu && p.gen.includes('nam') && !p.gen.includes('nữ')) continue;\n        if (wantsNam && p.gen.includes('nữ') && !p.gen.includes('nam')) continue;\n      }\n\n      if (priceFilter.minP !== null && (p.p === null || p.p < priceFilter.minP)) continue;\n      if (priceFilter.maxP !== null && (p.p === null || p.p > priceFilter.maxP)) continue;\n\n      let totalScore = skuScore + typeScore + colorScore + materialScore + genderScore + extraScore;\n      if (typeScore > 0 && colorScore > 0) totalScore += 65;\n      if (typeScore > 0 && materialScore > 0) totalScore += 35;\n      if (typeScore > 0 && genderScore > 0) totalScore += 25;\n\n      if (totalScore <= 0) continue;\n\n      res.push({ score: totalScore, ...p });\n    }\n    return res;\n  }\n\n  let scored = scoreCatalog({ requireMaterial: true, requireColor: true, requireGender: true });\n  if (scored.length === 0 && detectedGenders.length > 0) {\n    scored = scoreCatalog({ requireMaterial: true, requireColor: true, requireGender: false });\n  }\n  if (restJson.hasUserImage && scored.length === 0) {\n    scored = scoreCatalog({ requireMaterial: false, requireColor: true, requireGender: true });\n    if (scored.length === 0) scored = scoreCatalog({ requireMaterial: false, requireColor: true, requireGender: false });\n    if (scored.length === 0) scored = scoreCatalog({ requireMaterial: false, requireColor: false, requireGender: true });\n  }\n\n  const isPolicyQuery = detectedTypes.length === 0 && detectedSkus.length === 0 && detectedMaterials.length === 0 && detectedColors.length === 0 &&\n    /(?:dia\\s+chi|o\\s+dau|cho\\s+nao|gio\\s+mo\\s+cua|may\\s+gio|quy\\s+dinh|the\\s+chan|dat\\s+coc|phu\\s+thu|giat\\s+ui|doi\\s+size|hoa\\s+don|vat|hotline|so\\s+dien\\s+thoai)/i.test(chatNorm);\n\n  if (isPolicyQuery) scored.length = 0;\n\n  scored.sort((a, b) => {\n    if (b.score !== a.score) return b.score - a.score;\n    if (priceFilter.preferCheapest) return (a.p || 9999) - (b.p || 9999);\n    return 0;\n  });\n\n  // Merge Docker Visual Search if available and high confidence\n  const vsRes = restJson.visualSearchRes;\n  if (restJson.hasUserImage && vsRes && Array.isArray(vsRes.results) && vsRes.results.length > 0) {\n    if (vsRes.confidence === 'high') {\n      const exactV = normalizeProductRecord(vsRes.results[0]);\n      const simPool = buildSimilarPool(exactV, vsRes.results.slice(1), list);\n      const colHits = exactV.c ? matchCollections(normVi(exactV.c), [], [], collectionsMap) : [];\n      const simBrowseUrl = colHits[0]?.url || exactV.full_url;\n      const imgs = (exactV.imgs && exactV.imgs.length ? exactV.imgs : (exactV.full_img ? [exactV.full_img] : [])).slice(0, 2);\n      const buyNote = /\\bmua\\b/i.test(rawLower) ? ' còn mua đứt bên mình nhận may đo từ 10 bộ trở lên ạ' : '';\n      const fastOut = JSON.stringify({\n        message: `dạ mẫu ${exactV.sn} bên em giá thuê ${exactV.gp} nha bạn, xem chi tiết tại ${exactV.full_url}${buyNote}, bạn cần thuê mấy bộ và ngày mấy lấy ạ`,\n        image_urls: imgs\n      });\n      saveSessionTopK(threadId, {\n        items: [exactV],\n        activeProduct: exactV,\n        allItems: [exactV, ...simPool],\n        offset: 0,\n        priceRange: exactV.gp,\n        browseUrl: simBrowseUrl,\n        queryContext: {\n          types: exactV.c ? [exactV.c] : [],\n          colors: exactV.m ? exactV.m.split(',').map(s => s.trim()).filter(Boolean) : [],\n          materials: exactV.mat || [],\n          genders: exactV.gen || []\n        }\n      });\n      if (!hasHandoffIntent) {\n        return {\n          json: {\n            ...restJson,\n            fastPathReply: true,\n            fastPathType: 'VISUAL_VECTOR_EXACT',\n            fastPathOutput: fastOut,\n            output: fastOut,\n            queryMode: 'SPECIFIC_EXACT',\n            priceRange: exactV.gp,\n            parentCollectionUrl: simBrowseUrl,\n            matchedCount: 1,\n            topProducts: [exactV],\n            top5Products: [exactV]\n          }\n        };\n      }\n    } else if (vsRes.confidence === 'medium') {\n      const merged = [];\n      const seenU = new Set();\n      for (const r of vsRes.results) {\n        const nr = normalizeProductRecord(r);\n        if (nr.u && !seenU.has(nr.u)) { seenU.add(nr.u); merged.push({ score: 90, ...nr }); }\n      }\n      for (const s of scored) {\n        if (s.u && !seenU.has(s.u) && merged.length < 24) { seenU.add(s.u); merged.push(s); }\n      }\n      scored = merged;\n    }\n  }\n\n  const diversified = diversifyTop(scored, 60);\n  const allProducts = diversified.map(({ score, ...rest }) => rest);\n  const page4Products = allProducts.slice(0, 4);\n\n  const rawPrices = scored.map(p => p.p).filter(v => typeof v === 'number' && v > 0);\n  const cleanPrices = !userWantsAccessory ? rawPrices.filter(v => v >= 30) : rawPrices;\n  const allPrices = cleanPrices.length ? cleanPrices : rawPrices;\n  let priceRange = '';\n  if (allPrices.length > 0) {\n    const minP = Math.min(...allPrices);\n    const maxP = Math.max(...allPrices);\n    priceRange = minP === maxP ? `${minP}k` : `${minP}k - ${maxP}k`;\n  }\n\n  const hasPriceFilter = priceFilter.minP !== null || priceFilter.maxP !== null || priceFilter.preferCheapest;\n  const hasSpecificSignal =\n    detectedSkus.length > 0 ||\n    detectedColors.length > 0 ||\n    detectedMaterials.length > 0 ||\n    detectedGenders.length > 0 ||\n    hasPriceFilter ||\n    Boolean(restJson.hasUserImage) ||\n    extraKws.length >= 2;\n\n  let queryMode = 'POLICY_OR_CHAT';\n  if (isPolicyQuery) queryMode = 'POLICY_OR_CHAT';\n  else if (detectedSkus.length > 0) queryMode = 'SPECIFIC_EXACT';\n  else if ((detectedTypes.length > 0 || matchedCollections.length > 0) && !hasSpecificSignal) queryMode = 'GENERAL_CATEGORY';\n  else if (allProducts.length >= 2) queryMode = 'RAG_TOP5';\n  else if (allProducts.length === 1) queryMode = 'SPECIFIC_EXACT';\n  else if (matchedCollections.length > 0) queryMode = 'GENERAL_CATEGORY';\n\n  const parentCollectionUrl = matchedCollections[0]?.url || '';\n  const searchTerms = [...detectedTypes, ...detectedMaterials, ...detectedColors].join(' ').trim();\n  const searchUrl = searchTerms ? 'https://sandoutfit.com/search?type=product&q=' + encodeURIComponent(searchTerms) : '';\n  const browseUrl = parentCollectionUrl || searchUrl;\n  const hasMore = allProducts.length > 4;\n\n  if ((queryMode === 'RAG_TOP5' || queryMode === 'SPECIFIC_EXACT') && page4Products.length > 0 && threadId) {\n    saveSessionTopK(threadId, {\n      items: page4Products,\n      allItems: allProducts,\n      offset: 0,\n      priceRange,\n      browseUrl,\n      searchUrl,\n      queryContext: { types: detectedTypes, colors: detectedColors, materials: detectedMaterials, genders: detectedGenders }\n    });\n  }\n\n  const compactTop4 = page4Products.map((p, i) => ({\n    stt: i + 1,\n    sku: p.sku,\n    sn: p.sn || shortName(p.n),\n    gp: p.gp || shortPrice(p),\n    m: p.m,\n    g: p.g,\n    full_url: p.full_url,\n    full_img: p.full_img\n  }));\n\n  const activeAnchor = savedSession?.activeProduct || savedTopK[0] || null;\n  const activeMemorySummary = activeAnchor\n    ? `${activeAnchor.sku || ''} ${activeAnchor.sn || shortName(activeAnchor.n)} — giá ${activeAnchor.gp || shortPrice(activeAnchor)} (${activeAnchor.full_url})`.trim()\n    : '';\n\n  return {\n    json: {\n      ...restJson,\n      fastPathReply: false,\n      queryMode,\n      hasMore,\n      activeMemorySummary,\n      priceRange,\n      parentCollectionUrl,\n      searchUrl,\n      browseUrl,\n      matchedCollections,\n      matchedCollectionsJson: JSON.stringify(matchedCollections, null, 2),\n      detectedKeywords: {\n        skus: detectedSkus,\n        types: detectedTypes,\n        colors: detectedColors,\n        materials: detectedMaterials,\n        genders: detectedGenders,\n        priceFilter,\n        extra: extraKws\n      },\n      matchedCount: scored.length,\n      topProducts: allProducts.slice(0, 12),\n      top5Products: page4Products,\n      topProductsJson: JSON.stringify(compactTop4, null, 2),\n      top5ProductsJson: JSON.stringify(compactTop4, null, 2)\n    }\n  };\n});"
+      }
+    },
+    {
+      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "name": "AI Agent (Sand Outfit)",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        2040,
+        208
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "={{ `=== KIẾN THỨC NỀN: QUY TẮC ỨNG XỬ & SKILL TƯ VẤN (skill.md) ===\n${$json.skillMd}\n\n=== KIẾN THỨC NỀN: THÔNG TIN DOANH NGHIỆP & CHÍNH SÁCH (data_company.md) ===\n${$json.dataCompanyMd}\n\n=== NGỮ CẢNH RAG TỪ KHO & WEBSITE ===\n- queryMode: ${$json.queryMode}\n- Mẫu khách vừa xem gần nhất (Trí nhớ phiên): ${$json.activeMemorySummary || 'chưa có'}\n- Từ khóa & đặc điểm nhận diện: ${JSON.stringify($json.detectedKeywords)}\n- Tổng mẫu khớp trong kho: ${$json.matchedCount}\n- Còn mẫu để \"xem thêm\" nữa không: ${$json.hasMore ? 'CÓ' : 'KHÔNG'}\n- Khoảng giá thuê các mẫu khớp: ${$json.priceRange || 'chưa rõ'}\n- Link bộ sưu tập gợi ý: ${$json.browseUrl || $json.parentCollectionUrl || 'không có'}\n\n=== DANH MỤC CHÍNH THỨC TRÊN SAND OUTFIT (matchedCollections) ===\n${$json.matchedCollectionsJson}\n\n=== TOP 4 MẪU PHÙ HỢP NHẤT (TÊN NGẮN GỌN \"sn\" + GIÁ THUÊ \"gp\") ===\n${$json.top5ProductsJson}\n\n=== QUY TẮC BẮT BUỘC CHỐNG BỊA LINK, HIỂN THỊ GỌN & ĐỊNH DẠNG ĐẦU RA ===\n1. CHỐNG BỊA LINK TUYỆT ĐỐI: Chỉ được dùng NGUYÊN VĂN url từ matchedCollections, browseUrl, hoặc full_url / full_img từ top5ProductsJson.\n2. XỬ LÝ THEO queryMode:\n   - Nếu queryMode === \"GENERAL_CATEGORY\": Dùng đúng link đầu tiên trong matchedCollections. Trả lời ngắn gọn tự nhiên kèm link và hỏi số lượng + ngày lấy. Để \"image_urls\": [].\n   - Nếu queryMode === \"RAG_TOP5\": Liệt kê ngắn gọn tối đa 4 mẫu theo đúng dạng:\n     1. [sn] — [gp]\n     2. [sn] — [gp]\n     ...\n     Kèm lời mời: \"ưng mẫu nào nhắn số 1-4 em gửi link chi tiết${$json.hasMore ? ', hoặc nhắn xem thêm để xem tiếp nha' : ' nha'}\"${$json.browseUrl ? ' (link: ' + $json.browseUrl + ')' : ''}. Đặt 4 ảnh thật (full_img) vào \"image_urls\". TUYỆT ĐỐI không in mã SKU hay chuỗi giá dài dòng.\n   - Nếu queryMode === \"SPECIFIC_EXACT\": Báo giá thuê (gp) ngắn gọn (nếu khách hỏi mua lẻ thì nhắc mua đứt nhận may đo từ 10 bộ trở lên ạ), kèm full_url và 1–2 full_img thật vào \"image_urls\".\n   - Nếu queryMode === \"POLICY_OR_CHAT\": Trả lời chính sách từ data_company.md, để \"image_urls\": [].\n3. BÀN GIAO NHÂN VIÊN (SILENT_HANDOFF):\n   - Trả về DUY NHẤT chuỗi SILENT_HANDOFF (không bọc JSON) khi:\n     * Khách đã cung cấp ngày lấy + số lượng để check kho/giữ đồ/đặt cọc.\n     * Khách gửi ảnh tìm mẫu nhưng matchedCount === 0.\n     * Ship tỉnh, đặt may/mua sỉ >= 10 bộ, chiết khấu đoàn, khiếu nại, phụ kiện lẻ không có giá.\n4. ĐỊNH DẠNG JSON ĐẦU RA BẮT BUỘC (khi bot tự trả lời):\n   {\n     \"message\": \"câu tư vấn ngắn gọn thân thiện, xưng bạn, chữ thường đầu câu, tên mẫu ngắn + giá từng mẫu nếu ở RAG_TOP5, KHÔNG chèn link ảnh cdn.hstatic\",\n     \"image_urls\": [\"full_img_1\", \"full_img_2\", \"full_img_3\", \"full_img_4\"]\n   }` }}"
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0006-4000-8000-000000000006",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        1860,
+        464
+      ],
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "credentials": {
+        "googlePalmApi": {
+          "id": "TeKnt4daVhvEvAKj",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0007-4000-8000-000000000007",
+      "name": "Simple Memory (Theo threadId)",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        2060,
+        464
+      ],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.threadId }}",
+        "contextWindowLength": 10
+      }
+    },
+    {
+      "id": "a1b2c3d4-0042-4000-8000-000000000042",
+      "name": "Là Chat Test?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        -480,
-        200
+        2280,
+        208
       ],
       "parameters": {
         "conditions": {
@@ -574,8 +451,54 @@
           },
           "conditions": [
             {
-              "id": "cond-bot-not-muted",
-              "leftValue": "={{ $json._botBlocked !== true }}",
+              "id": "cond-is-chat-test",
+              "leftValue": "={{ $('Đọc Skill & Data Công Ty').first().json.isChatTest === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1b2c3d4-0043-4000-8000-000000000043",
+      "name": "Định dạng trả lời Chat Test",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2520,
+        440
+      ],
+      "parameters": {
+        "jsCode": "const rawOutput = String($json.output || '').trim();\nconst pre = $('Lọc Sản Phẩm Thông Minh (Pre-filter)').first().json || {};\nconst mode = pre.queryMode || 'POLICY_OR_CHAT';\n\nif (rawOutput.includes('SILENT_HANDOFF')) {\n  return [{\n    json: {\n      output: `[🧪 TEST MODE — SILENT_HANDOFF]\\n• Trạng thái: Bot IM LẶNG với khách & đã khóa thread.\\n• Hệ thống sẽ đẩy thông báo sang nhóm nhân viên (nếu STAFF_ZALO_THREAD_ID đã cấu hình).\\n• QueryMode: ${mode}`\n    }\n  }];\n}\n\nconst cleanedRaw = rawOutput.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\nlet parsed = null;\ntry { parsed = JSON.parse(cleanedRaw); } catch (e) {\n  const m = cleanedRaw.match(/\\{[\\s\\S]*\\}/);\n  if (m) { try { parsed = JSON.parse(m[0]); } catch (e2) {} }\n}\n\nif (parsed && typeof parsed === 'object') {\n  const msg = String(parsed.message || '').trim();\n  const imgs = Array.isArray(parsed.image_urls) ? parsed.image_urls.filter(Boolean) : [];\n  const imgMd = imgs.length ? '\\n\\n**Ảnh đính kèm (' + imgs.length + '):**\\n' + imgs.map((u, idx) => `![Mẫu ${idx + 1}](${u})`).join('\\n') : '';\n  return [{\n    json: {\n      output: `${msg}${imgMd}\\n\\n_(Mode: ${mode} | Khớp kho: ${pre.matchedCount || 0} SP)_`\n    }\n  }];\n}\n\nreturn [{ json: { output: rawOutput } }];"
+      }
+    },
+    {
+      "id": "a1b2c3d4-0009-4000-8000-000000000009",
+      "name": "Kiểm tra chuyển nhân viên",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2520,
+        208
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-silent-handoff",
+              "leftValue": "={{ ($json.output || '').includes('SILENT_HANDOFF') }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -594,11 +517,11 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2520,
+        2780,
         40
       ],
       "parameters": {
-        "jsCode": "const staticData = $getWorkflowStaticData('global');\nif (!staticData.mutedThreads) staticData.mutedThreads = {};\n\nconst lastMsgData = $('Có phải lượt cuối?').first().json;\nconst threadId = String(lastMsgData.threadId || '');\nif (threadId) {\n  staticData.mutedThreads[threadId] = true;\n}\n\nreturn [{\n  json: {\n    threadId,\n    mutedPermanently: Boolean(threadId),\n    senderName: lastMsgData.senderName || 'Khách hàng',\n    chatInput: lastMsgData.chatInput || ''\n  }\n}];"
+        "jsCode": "const fs = require('fs');\nconst STATE_PATH = '/home/node/.n8n/bot_state.json';\nconst staticData = $getWorkflowStaticData('global');\n\nfunction loadState() {\n  let st = null;\n  try {\n    if (fs.existsSync(STATE_PATH)) st = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));\n  } catch (e) {}\n  if (!st || typeof st !== 'object') {\n    st = { mutedThreads: staticData.mutedThreads || {}, queues: staticData.queues || {}, recentBotReplies: staticData.recentBotReplies || {} };\n  }\n  if (!st.mutedThreads || typeof st.mutedThreads !== 'object') st.mutedThreads = {};\n  return st;\n}\n\nconst lastMsgData = $('Có phải lượt cuối?').first().json;\nconst threadId = String(lastMsgData.threadId || '').trim();\nconst now = Date.now();\n\nif (threadId) {\n  const state = loadState();\n  state.mutedThreads[threadId] = { reason: 'silent_handoff', mutedAt: now, expiresAt: 0 };\n  staticData.mutedThreads = state.mutedThreads;\n  try { fs.writeFileSync(STATE_PATH, JSON.stringify(state), 'utf8'); } catch (e) {}\n}\n\nreturn [{\n  json: {\n    threadId,\n    mutedPermanently: Boolean(threadId),\n    senderName: lastMsgData.senderName || 'Khách hàng',\n    chatInput: lastMsgData.chatInput || ''\n  }\n}];"
       }
     },
     {
@@ -607,11 +530,44 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2780,
+        3020,
         40
       ],
       "parameters": {
-        "jsCode": "const lastMsgData = $('Có phải lượt cuối?').first().json;\nconst triggerMsg = $('Zalo Message Trigger').first().json;\n\nconst customerName = lastMsgData.senderName || 'Khách hàng';\nconst customerQuestion = lastMsgData.chatInput || '';\nconst customerThreadId = lastMsgData.threadId || '';\nconst msgType = triggerMsg.message?.type ?? 0;\n\n// Thay bằng threadId nhóm/tài khoản nhân viên điều phối khi chạy thật (hiện mặc định gửi vào chính threadId đang test)\nconst staffThreadId = customerThreadId;\n\nconst staffMessage = [\n  '[BOT] 🔔 BÀN GIAO NHÂN VIÊN (SILENT HANDOFF)',\n  `• Khách hàng: ${customerName}`,\n  `• Tin nhắn khách gửi: ${customerQuestion}`,\n  `• Thread ID: ${customerThreadId}`\n].join('\\n');\n\nreturn [{\n  json: {\n    staffThreadId,\n    msgType,\n    staffMessage\n  }\n}];"
+        "jsCode": "const fs = require('fs');\nconst STATE_PATH = '/home/node/.n8n/bot_state.json';\nconst baseNode = $('Có phải lượt cuối?').first().json;\nconst staffThreadId = String(process.env.STAFF_ZALO_THREAD_ID || '').trim();\nconst customerThreadId = String(baseNode.threadId || '').trim();\nconst senderName = String(baseNode.senderName || 'Khách Zalo').trim();\nconst msgType = Number(process.env.STAFF_ZALO_MSG_TYPE ?? 1);\nconst rawText = String(baseNode.chatInput || '').replace(/\\[Khách gửi ảnh[\\s\\S]*?\\]/g, '').trim();\n\nlet recentSample = '';\ntry {\n  if (fs.existsSync(STATE_PATH)) {\n    const st = JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));\n    const items = st?.lastTopK?.[customerThreadId]?.items || [];\n    if (items.length > 0) {\n      const it = items[0];\n      recentSample = `${it.sku || ''} ${it.sn || it.n || ''} (${it.gp || it.g || ''})`.trim();\n    }\n  }\n} catch (e) {}\n\nconst isValidStaffTarget = Boolean(staffThreadId) && staffThreadId !== customerThreadId;\n\nreturn [{\n  json: {\n    canNotifyStaff: isValidStaffTarget,\n    staffThreadId,\n    customerThreadId,\n    msgType: Number.isNaN(msgType) ? 1 : msgType,\n    staffMessage:\n      `[BOT] 🔔 BÀN GIAO NHÂN VIÊN (SMART INTAKE)\\n` +\n      `• Khách hàng: ${senderName}\\n` +\n      `• Thread ID: ${customerThreadId}\\n` +\n      (recentSample ? `• Mẫu khách vừa xem: ${recentSample}\\n` : '') +\n      `• Thông tin khách gửi: \"${rawText || '(Gửi ảnh / yêu cầu đặt)'}\"\\n` +\n      `👉 Bot đã IM LẶNG hoàn toàn với khách. Nhắn /bot on khi xong để bật lại bot.`\n  }\n}];"
+      }
+    },
+    {
+      "id": "a1b2c3d4-0044-4000-8000-000000000044",
+      "name": "Có nhóm nhân viên hợp lệ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3260,
+        40
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-can-notify-staff",
+              "leftValue": "={{ $json.canNotifyStaff === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       }
     },
     {
@@ -620,7 +576,7 @@
       "type": "n8n-nodes-mtai-zalo-test-trial.zaloSendMessage",
       "typeVersion": 4,
       "position": [
-        3040,
+        3500,
         40
       ],
       "parameters": {
@@ -638,42 +594,107 @@
       }
     },
     {
-      "id": "a1b2c3d4-0032-4000-8000-000000000032",
-      "name": "Đọc Skill & Data Công Ty",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "id": "a1b2c3d4-0011-4000-8000-000000000011",
+      "name": "Chuẩn bị tin nhắn tư vấn",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
       "position": [
-        1456,
-        208
+        2780,
+        280
       ],
       "parameters": {
-        "jsCode": "const fs = require('fs');\nconst items = $input.all();\n\nlet skillMd = '';\nlet dataCompanyMd = '';\ntry {\n  skillMd = fs.readFileSync('/home/node/.n8n/skill.md', 'utf8').trim();\n} catch (e) {\n  skillMd = 'Không đọc được file /home/node/.n8n/skill.md: ' + e.message;\n}\ntry {\n  dataCompanyMd = fs.readFileSync('/home/node/.n8n/data_company.md', 'utf8').trim();\n} catch (e) {\n  dataCompanyMd = 'Không đọc được file /home/node/.n8n/data_company.md: ' + e.message;\n}\n\nreturn items.map(item => ({\n  json: {\n    ...item.json,\n    skillMd,\n    dataCompanyMd\n  }\n}));"
+        "assignments": {
+          "assignments": [
+            {
+              "id": "normal-reply",
+              "name": "replyText",
+              "value": "={{ $json.output.trim() }}",
+              "type": "string"
+            },
+            {
+              "id": "normal-flag",
+              "name": "handoffFlag",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "normal-thread",
+              "name": "threadId",
+              "value": "={{ $('Đọc Skill & Data Công Ty').first().json.threadId }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
       }
     },
     {
-      "id": "e6965d6f-2523-4ed6-8155-e80f0ae8b17c",
-      "name": "Đọc File Sản Phẩm Clean",
+      "id": "b04c1ef5-e329-4ed2-99a5-992de0f74b0d",
+      "name": "Tách ảnh sản phẩm",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1632,
-        208
+        3020,
+        280
       ],
       "parameters": {
-        "jsCode": "const fs = require('fs');\nconst items = $input.all();\n\nlet productsList = [];\nlet productsLoadError = '';\ntry {\n  const raw = fs.readFileSync('/home/node/.n8n/sandoutfit_products_clean.json', 'utf8');\n  const parsed = JSON.parse(raw);\n  if (Array.isArray(parsed)) productsList = parsed;\n} catch (e) {\n  productsLoadError = 'Không đọc được file /home/node/.n8n/sandoutfit_products_clean.json: ' + e.message;\n}\n\nreturn items.map(item => ({\n  json: {\n    ...item.json,\n    productsList,\n    productsLoadError\n  }\n}));"
+        "jsCode": "let raw = String($json.output || $json.text || $json.replyText || '').trim();\nconst pre = $('Lọc Sản Phẩm Thông Minh (Pre-filter)').first().json || {};\nconst fallbackThreadId = $('Chuẩn hóa tin nhắn')?.first()?.json?.threadId || pre.threadId || '';\nconst threadId = String($json.threadId || fallbackThreadId).trim();\n\nfunction normalizeImageUrl(u) {\n  let s = String(u || '').trim();\n  if (!s) return '';\n  if (s.startsWith('//')) s = 'https:' + s;\n  else if (s.startsWith('http://')) s = 'https://' + s.slice(7);\n  return s.replace(/ /g, '%20');\n}\n\nconst allowedImgs = new Set(\n  (pre.topProducts || []).flatMap(p => [...(Array.isArray(p.imgs) ? p.imgs : []), p.full_img]).map(normalizeImageUrl).filter(Boolean)\n);\n\nlet messageText = raw;\nlet imageUrls = [];\n\ntry {\n  const cleaned = raw.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n  const parsed = JSON.parse(cleaned);\n  if (parsed && typeof parsed === 'object') {\n    messageText = String(parsed.message || parsed.reply || parsed.text || '').trim();\n    if (Array.isArray(parsed.image_urls)) {\n      imageUrls = parsed.image_urls.map(normalizeImageUrl).filter(Boolean);\n    }\n  }\n} catch (e) {\n  const m = raw.match(/\\{[\\s\\S]*\\}/);\n  if (m) {\n    try {\n      const parsed2 = JSON.parse(m[0]);\n      messageText = String(parsed2.message || parsed2.reply || '').trim();\n      if (Array.isArray(parsed2.image_urls)) {\n        imageUrls = parsed2.image_urls.map(normalizeImageUrl).filter(Boolean);\n      }\n    } catch (e2) {}\n  }\n}\n\nif (allowedImgs.size > 0 && imageUrls.length > 0) {\n  imageUrls = imageUrls.filter(u => allowedImgs.has(u));\n} else if (allowedImgs.size === 0) {\n  imageUrls = [];\n}\n\nif ((pre.queryMode === 'RAG_TOP5' || pre.hasUserImage === true) && pre.queryMode !== 'NON_OUTFIT_IMAGE' && pre.queryMode !== 'SMART_INTAKE_ASK' && imageUrls.length === 0 && Array.isArray(pre.top5Products) && pre.top5Products.length > 0) {\n  imageUrls = [...new Set(pre.top5Products.map(p => normalizeImageUrl(p.full_img)).filter(Boolean))].slice(0, 4);\n}\nif (!messageText) {\n  messageText = raw.replace(/\\r?\\n\\s*(?:https?:\\/\\/)?(?:cdn|product)\\.hstatic\\.net[^\\s]*/gi, '').trim();\n}\nmessageText = messageText.replace(/(?:^|\\n)[^\\n]*?(?:cdn|product)\\.hstatic\\.net[^\\n]*/gi, '').trim();\n\nconst quickActions = (pre.queryMode === 'RAG_TOP5' && !pre.fastPathReply && Array.isArray(pre.top5Products))\n  ? pre.top5Products.slice(0, 4).map((p, idx) => ({\n      title: `${idx + 1}. ${p.sn || p.n} (${p.gp || 'giá'})`,\n      payload: String(idx + 1)\n    }))\n  : [];\nif (pre.hasMore) quickActions.push({ title: 'Xem thêm mẫu khác', payload: 'xem thêm' });\n\nconst fs = require('fs');\nconst STATE_PATH = '/home/node/.n8n/bot_state.json';\nconst staticData = $getWorkflowStaticData('global');\nconst finalImgs = [...new Set(imageUrls)].slice(0, 4);\ntry {\n  let st = fs.existsSync(STATE_PATH) ? JSON.parse(fs.readFileSync(STATE_PATH, 'utf8')) : { mutedThreads: {}, queues: {}, recentBotReplies: {} };\n  if (!st.recentBotReplies) st.recentBotReplies = {};\n  const list = Array.isArray(st.recentBotReplies[threadId]) ? st.recentBotReplies[threadId] : [];\n  const norm = messageText.toLowerCase().replace(/\\s+/g, ' ').trim();\n  if (norm || finalImgs.length > 0) list.push({ text: norm, hasImage: finalImgs.length > 0, ts: Date.now() });\n  st.recentBotReplies[threadId] = list.slice(-15);\n  staticData.recentBotReplies = st.recentBotReplies;\n  fs.writeFileSync(STATE_PATH, JSON.stringify(st), 'utf8');\n} catch (e) {}\n\nconst zaloMsgType = Number($('Zalo Message Trigger')?.first()?.json?.message?.type ?? 0);\nreturn [{\n  json: {\n    threadId,\n    msgType: Number.isNaN(zaloMsgType) ? 0 : zaloMsgType,\n    replyText: messageText,\n    hasImage: finalImgs.length > 0,\n    image_urls: finalImgs,\n    quickActions\n  }\n}];"
       }
     },
     {
-      "id": "c04f4275-55ad-4d2e-8f28-30c354afc856",
-      "name": "Lọc Sản Phẩm Thông Minh (Pre-filter)",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "id": "d8f09b00-616a-43da-9753-abb054c25779",
+      "name": "Gửi tin nhắn Zalo",
+      "type": "n8n-nodes-mtai-zalo-test-trial.zaloSendMessage",
+      "typeVersion": 4,
       "position": [
-        1808,
-        208
+        3280,
+        200
       ],
       "parameters": {
-        "jsCode": "const items = $input.all();\n\nfunction normVi(s) {\n  return String(s || '')\n    .normalize('NFD')\n    .replace(/[\\u0300-\\u036f]/g, '')\n    .replace(/[đĐ]/g, 'd')\n    .toLowerCase()\n    .trim();\n}\n\nconst CLOTHING_TYPES = [\n  'tứ thân', 'bà ba', 'áo dài', 'yếm', 'vest', 'hiện đại', 'múa', 'cổ trang',\n  'dân tộc', 'hanbok', 'kimono', 'sườn xám', 'cosplay', 'váy', 'đầm',\n  'áo khoác', 'jumpsuit', 'hầu đồng', 'chú hề', 'noel', 'tết', 'dạ hội',\n  'công sở', 'thể thao', 'học sinh', 'lính', 'bác sĩ', 'phù thủy', 'công chúa',\n  'hoàng tử', 'nữ hoàng', 'outfit', 'sơ mi', 'chân váy', 'boot', 'giày',\n  'nón', 'mấn', 'quạt', 'phụ kiện', 'hiphop', 'kpop', 'nhảy', 'biểu diễn',\n  'văn nghệ', 'cô dâu', 'chú rể', 'hán phục', 'việt phục', 'nhật bình',\n  'áo tấc', 'ngũ thân', 'giao lĩnh', 'thủy thủ', 'cao bồi', 'cướp biển',\n  'siêu nhân', 'công an', 'bộ đội', 'yukata', 'tây tạng', 'ấn độ', 'thái lan'\n];\n\nconst COLORS = [\n  'xanh dương', 'xanh lá', 'xanh ngọc', 'xanh coban', 'xanh rêu', 'xanh đen',\n  'xanh than', 'xanh pastel', 'vàng đồng', 'ánh kim', 'rượu vang', 'bã trầu',\n  'đỏ', 'trắng', 'đen', 'xanh', 'vàng', 'hồng', 'tím', 'cam', 'nâu', 'bạc',\n  'xám', 'ghi', 'kem', 'be', 'nude', 'đô'\n];\n\nconst STOPWORDS = new Set([\n  'shop', 'cho', 'em', 'minh', 'ban', 'anh', 'chi', 'co', 'khong', 'ko', 'k',\n  'a', 'nha', 'nhe', 'voi', 'mau', 'nao', 'do', 'thue', 'mua', 'gia', 'bao',\n  'nhieu', 'xem', 'gui', 'anh', 'hinh', 'can', 'tim', 'muon', 'lay', 'ngay',\n  'bo', 'cai', 'chiec', 'loai', 'kieu', 'trang', 'phuc', 'mac', 'di', 'the',\n  'duoc', 'khach', 'hoi', 've', 'cua', 'tu', 'van', 'giup', 'nhe', 'ne'\n]);\n\nfunction buildFullUrl(u) {\n  const s = String(u || '').trim();\n  if (!s) return '';\n  if (/^https?:\\/\\//i.test(s)) return s;\n  return 'https://sandoutfit.com/products/' + s.replace(/^\\/?(products\\/)?/, '');\n}\n\nfunction buildFullImg(i) {\n  let s = String(i || '').trim();\n  if (!s) return '';\n  if (s.startsWith('//')) s = 'https:' + s;\n  else if (s.startsWith('http://')) s = 'https://' + s.slice(7);\n  else if (!/^https?:\\/\\//i.test(s)) {\n    s = 'https://cdn.hstatic.net/products/200000774833/' + s.replace(/^\\/+/, '');\n  }\n  return s.replace(/ /g, '%20');\n}\n\nfunction matchKeywords(rawText, normText, dict) {\n  const found = [];\n  for (const kw of dict) {\n    const kwNorm = normVi(kw);\n    const re = new RegExp('(^|\\\\s|[,.;:!?/()])' + kwNorm.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&') + '($|\\\\s|[,.;:!?/()])', 'i');\n    if (rawText.includes(kw) || re.test(normText)) {\n      if (!found.some(f => f !== kw && normVi(f).includes(kwNorm))) {\n        found.push(kw);\n      }\n    }\n  }\n  return found;\n}\n\nreturn items.map(item => {\n  const { productsList, ...restJson } = item.json;\n  const list = Array.isArray(productsList) ? productsList : [];\n  const chatRaw = String(restJson.chatInput || '').toLowerCase();\n  const chatNorm = normVi(chatRaw);\n\n  const detectedTypes = matchKeywords(chatRaw, chatNorm, CLOTHING_TYPES);\n  const detectedColors = matchKeywords(chatRaw, chatNorm, COLORS);\n\n  const usedNormWords = new Set(\n    [...detectedTypes, ...detectedColors].flatMap(k => normVi(k).split(/\\s+/))\n  );\n  const extraKws = chatNorm\n    .replace(/[^\\p{L}\\p{N}\\s]/gu, ' ')\n    .split(/\\s+/)\n    .filter(w => w.length >= 2 && !STOPWORDS.has(w) && !usedNormWords.has(w));\n\n  const scored = [];\n  for (const p of list) {\n    if (!p || !p.n) continue;\n\n    const nRaw = String(p.n || '').toLowerCase();\n    const cRaw = String(p.c || '').toLowerCase();\n    const mRaw = String(p.m || '').toLowerCase();\n\n    const nNorm = normVi(nRaw);\n    const cNorm = normVi(cRaw);\n    const mNorm = normVi(mRaw);\n\n    let typeScore = 0;\n    let colorScore = 0;\n    let extraScore = 0;\n\n    for (const t of detectedTypes) {\n      const tNorm = normVi(t);\n      let hit = false;\n      if (nRaw.includes(t)) { typeScore += 25; hit = true; }\n      else if (nNorm.includes(tNorm)) { typeScore += 18; hit = true; }\n      if (cRaw.includes(t)) { typeScore += 20; hit = true; }\n      else if (cNorm.includes(tNorm)) { typeScore += 14; hit = true; }\n      if (!hit && mNorm.includes(tNorm)) { typeScore += 5; }\n    }\n\n    for (const col of detectedColors) {\n      const colNorm = normVi(col);\n      if (mRaw.includes(col)) { colorScore += 25; }\n      else if (mNorm.includes(colNorm)) { colorScore += 18; }\n      if (nRaw.includes(col)) { colorScore += 15; }\n      else if (nNorm.includes(colNorm)) { colorScore += 10; }\n    }\n\n    for (const kw of extraKws) {\n      if (nNorm.includes(kw)) extraScore += 8;\n      if (cNorm.includes(kw)) extraScore += 5;\n      if (mNorm.includes(kw)) extraScore += 6;\n    }\n\n    const hasType = typeScore > 0;\n    const hasColor = colorScore > 0;\n    let totalScore = typeScore + colorScore + extraScore;\n    if (hasType && hasColor) {\n      totalScore += 60;\n    }\n\n    if (totalScore <= 0) continue;\n\n    scored.push({\n      score: totalScore,\n      n: p.n,\n      c: p.c || '',\n      m: p.m || '',\n      g: p.g || '',\n      full_url: buildFullUrl(p.u),\n      full_img: buildFullImg(p.i)\n    });\n  }\n\n  scored.sort((a, b) => b.score - a.score);\n  const topProducts = scored.slice(0, 12).map(({ score, ...rest }) => rest);\n\n  return {\n    json: {\n      ...restJson,\n      detectedKeywords: {\n        types: detectedTypes,\n        colors: detectedColors,\n        extra: extraKws\n      },\n      matchedCount: scored.length,\n      topProducts,\n      topProductsJson: JSON.stringify(topProducts, null, 2)\n    }\n  };\n});"
+        "threadId": "={{ $json.threadId }}",
+        "type": "={{ $json.msgType }}",
+        "message": "={{ $json.replyText }}",
+        "quote": {},
+        "mentions": {}
+      },
+      "credentials": {
+        "zaloApi": {
+          "id": "YEpc4520dtUx0Ges",
+          "name": "Zalo Credentials account"
+        }
+      }
+    },
+    {
+      "id": "36991082-d65a-4a00-b4f0-f2aca11cae9b",
+      "name": "Có ảnh đính kèm?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        3280,
+        360
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-has-image",
+              "leftValue": "={{ $json.hasImage }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       }
     },
     {
@@ -682,8 +703,8 @@
       "type": "n8n-nodes-base.splitOut",
       "typeVersion": 1,
       "position": [
-        3248,
-        240
+        3500,
+        360
       ],
       "parameters": {
         "fieldToSplitOut": "image_urls",
@@ -692,23 +713,67 @@
       }
     },
     {
-      "id": "b9b0e937-a558-47aa-a44b-5135937c7b2b",
-      "name": "Tải Ảnh Sản Phẩm",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
+      "id": "8743dd55-32f6-47f8-b92f-6c6c1dba955b",
+      "name": "Gửi ảnh Zalo",
+      "type": "n8n-nodes-mtai-zalo-test-trial.zaloSendMessage",
+      "typeVersion": 4,
       "position": [
-        3440,
-        240
+        3720,
+        360
       ],
       "parameters": {
-        "url": "={{ $json.image_urls }}",
-        "options": {
-          "response": {
-            "response": {
-              "responseFormat": "file"
+        "threadId": "={{ $json.threadId }}",
+        "type": "={{ $json.msgType }}",
+        "message": "",
+        "quote": {},
+        "mentions": {},
+        "attachments": {
+          "attachment": [
+            {
+              "type": "url",
+              "imageUrl": "={{ $json.image_urls }}"
             }
-          }
+          ]
         }
+      },
+      "credentials": {
+        "zaloApi": {
+          "id": "YEpc4520dtUx0Ges",
+          "name": "Zalo Credentials account"
+        }
+      }
+    },
+    {
+      "id": "a1b2c3d4-0045-4000-8000-000000000045",
+      "name": "Trả lời nhanh (Fast-Path)?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1940,
+        208
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-fast-path",
+              "leftValue": "={{ $json.fastPathReply === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       }
     }
   ],
@@ -724,16 +789,15 @@
         ]
       ]
     },
-    "Lọc tin nhắn khách": {
+    "Kiểm tra Mute & Lệnh /bot on": {
       "main": [
         [
           {
-            "node": "Bot đang mở?",
+            "node": "Chuẩn hóa tin nhắn",
             "type": "main",
             "index": 0
           }
-        ],
-        []
+        ]
       ]
     },
     "Chuẩn hóa tin nhắn": {
@@ -747,62 +811,11 @@
         ]
       ]
     },
-    "Google Gemini Chat Model": {
-      "ai_languageModel": [
-        [
-          {
-            "node": "AI Agent (Sand Outfit)",
-            "type": "ai_languageModel",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Simple Memory (Theo threadId)": {
-      "ai_memory": [
-        [
-          {
-            "node": "AI Agent (Sand Outfit)",
-            "type": "ai_memory",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "AI Agent (Sand Outfit)": {
+    "Lưu đệm tin nhắn": {
       "main": [
         [
           {
-            "node": "Kiểm tra chuyển nhân viên",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Kiểm tra chuyển nhân viên": {
-      "main": [
-        [
-          {
-            "node": "Khóa bot vĩnh viễn (Mute)",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Chuẩn bị tin nhắn tư vấn",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Chuẩn bị tin nhắn tư vấn": {
-      "main": [
-        [
-          {
-            "node": "Tách ảnh sản phẩm",
+            "node": "Wait 5s (Gom tin nhắn)",
             "type": "main",
             "index": 0
           }
@@ -814,50 +827,6 @@
         [
           {
             "node": "Kiểm tra lượt cuối & Gộp tin",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Gửi tin nhắn Zalo": {
-      "main": [
-        []
-      ]
-    },
-    "Tách ảnh sản phẩm": {
-      "main": [
-        [
-          {
-            "node": "Gửi tin nhắn Zalo",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Có ảnh đính kèm?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Có ảnh đính kèm?": {
-      "main": [
-        [
-          {
-            "node": "Split Out Ảnh",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        []
-      ]
-    },
-    "Lưu đệm tin nhắn": {
-      "main": [
-        [
-          {
-            "node": "Wait 5s (Gom tin nhắn)",
             "type": "main",
             "index": 0
           }
@@ -884,11 +853,6 @@
             "index": 0
           }
         ],
-        []
-      ]
-    },
-    "Gửi ảnh Zalo": {
-      "main": [
         []
       ]
     },
@@ -943,34 +907,22 @@
         ]
       ]
     },
-    "Kiểm tra Mute & Lệnh /bot on": {
+    "Chat Trigger (Test Local)": {
       "main": [
         [
           {
-            "node": "Lọc tin nhắn khách",
+            "node": "Chuẩn hóa Chat Test",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Bot đang mở?": {
+    "Chuẩn hóa Chat Test": {
       "main": [
         [
           {
-            "node": "Chuẩn hóa tin nhắn",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        []
-      ]
-    },
-    "Soạn thông báo nhân viên": {
-      "main": [
-        [
-          {
-            "node": "Gửi thông báo nhân viên (Zalo)",
+            "node": "Đọc Skill & Data Công Ty",
             "type": "main",
             "index": 0
           }
@@ -982,17 +934,6 @@
         [
           {
             "node": "Đọc File Sản Phẩm Clean",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Khóa bot vĩnh viễn (Mute)": {
-      "main": [
-        [
-          {
-            "node": "Soạn thông báo nhân viên",
             "type": "main",
             "index": 0
           }
@@ -1014,29 +955,178 @@
       "main": [
         [
           {
-            "node": "AI Agent (Sand Outfit)",
+            "node": "Trả lời nhanh (Fast-Path)?",
             "type": "main",
             "index": 0
           }
         ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent (Sand Outfit)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory (Theo threadId)": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent (Sand Outfit)",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent (Sand Outfit)": {
+      "main": [
+        [
+          {
+            "node": "Là Chat Test?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Là Chat Test?": {
+      "main": [
+        [
+          {
+            "node": "Định dạng trả lời Chat Test",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kiểm tra chuyển nhân viên",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kiểm tra chuyển nhân viên": {
+      "main": [
+        [
+          {
+            "node": "Khóa bot vĩnh viễn (Mute)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chuẩn bị tin nhắn tư vấn",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Khóa bot vĩnh viễn (Mute)": {
+      "main": [
+        [
+          {
+            "node": "Soạn thông báo nhân viên",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Soạn thông báo nhân viên": {
+      "main": [
+        [
+          {
+            "node": "Có nhóm nhân viên hợp lệ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Có nhóm nhân viên hợp lệ?": {
+      "main": [
+        [
+          {
+            "node": "Gửi thông báo nhân viên (Zalo)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Chuẩn bị tin nhắn tư vấn": {
+      "main": [
+        [
+          {
+            "node": "Tách ảnh sản phẩm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tách ảnh sản phẩm": {
+      "main": [
+        [
+          {
+            "node": "Gửi tin nhắn Zalo",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Có ảnh đính kèm?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Có ảnh đính kèm?": {
+      "main": [
+        [
+          {
+            "node": "Split Out Ảnh",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
       ]
     },
     "Split Out Ảnh": {
       "main": [
         [
           {
-            "node": "Tải Ảnh Sản Phẩm",
+            "node": "Gửi ảnh Zalo",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Tải Ảnh Sản Phẩm": {
+    "Trả lời nhanh (Fast-Path)?": {
       "main": [
         [
           {
-            "node": "Gửi ảnh Zalo",
+            "node": "Là Chat Test?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Agent (Sand Outfit)",
             "type": "main",
             "index": 0
           }
@@ -1059,21 +1149,9 @@
       ]
     },
     "global": {
-      "mutedThreads": {
-        "5579902742450904541": true
-      },
-      "buffers": {},
-      "recentBotReplies": [
-        {
-          "text": "dạ bên em có những mẫu tứ thân đỏ như thế này ạ https://sandoutfit.com/products/ao-tu-than-cach-tan-mau-do https://sandoutfit.com/products/ao-tu-than-truyen-thong-mau-do",
-          "ts": 1795950093791
-        },
-        {
-          "text": "dạ bên em có những mẫu tứ thân đỏ như thế này ạ https://sandoutfit.com/products/ao-tu-than-cach-tan-mau-do https://sandoutfit.com/products/ao-tu-than-truyen-thong-mau-do",
-          "ts": 1795950093791
-        }
-      ],
-      "queues": {}
+      "mutedThreads": {},
+      "queues": {},
+      "recentBotReplies": {}
     }
   },
   "pinData": {},
@@ -1088,7 +1166,7 @@
       "projectId": "OOib4FOrxlGkwu2K",
       "project": {
         "id": "OOib4FOrxlGkwu2K",
-        "name": "SandOutfit 01 <hoangdangkhoa21082007@gmail.com>",
+        "name": "SandOutfit Workspace",
         "type": "personal",
         "icon": null,
         "description": null,
@@ -1100,1076 +1178,5 @@
       "createdAt": "2026-11-26T12:04:25.565Z",
       "updatedAt": "2026-11-26T12:04:25.565Z"
     }
-  ],
-  "activeVersion": {
-    "versionId": "44682dff-ec50-4963-a939-c7a2ccbbe3eb",
-    "workflowId": "6PEiphNBz0R5KBYK",
-    "nodes": [
-      {
-        "id": "a1b2c3d4-0001-4000-8000-000000000001",
-        "name": "Zalo Message Trigger",
-        "webhookId": "cf236cb7-4d42-48a0-be90-c8f51dde22b3",
-        "type": "n8n-nodes-mtai-zalo-test-trial.zaloMessageTrigger",
-        "typeVersion": 1,
-        "position": [
-          -1200,
-          208
-        ],
-        "parameters": {
-          "eventTypes": [
-            0,
-            1
-          ],
-          "selfListen": true,
-          "enableVoiceRecognition": false
-        },
-        "credentials": {
-          "zaloApi": {
-            "id": "YEpc4520dtUx0Ges",
-            "name": "Zalo Credentials account"
-          }
-        }
-      },
-      {
-        "id": "a1b2c3d4-0002-4000-8000-000000000002",
-        "name": "Lọc tin nhắn khách",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2,
-        "position": [
-          640,
-          208
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": false,
-              "leftValue": "",
-              "typeValidation": "loose",
-              "version": 1
-            },
-            "conditions": [
-              {
-                "id": "cond-only-test-group",
-                "leftValue": "={{ String($json.message?.threadId || $json.threadId || $json.data?.threadId || \"\") }}",
-                "rightValue": "5579902742450904541",
-                "operator": {
-                  "type": "string",
-                  "operation": "equals"
-                }
-              },
-              {
-                "id": "cond-not-bot-reply",
-                "leftValue": "={{ ($json.message?.data?.content?.title ?? $json.message?.data?.content ?? $json.text ?? $json.data?.content ?? $json.content ?? (typeof $json.message === \"string\" ? $json.message : \"\") ?? \"\").toString() }}",
-                "rightValue": "[BOT]",
-                "operator": {
-                  "type": "string",
-                  "operation": "notContains"
-                }
-              }
-            ],
-            "combinator": "and"
-          },
-          "options": {
-            "ignoreCase": true,
-            "looseTypeValidation": true
-          }
-        }
-      },
-      {
-        "id": "a1b2c3d4-0004-4000-8000-000000000004",
-        "name": "Chuẩn hóa tin nhắn",
-        "type": "n8n-nodes-base.set",
-        "typeVersion": 3.4,
-        "position": [
-          -240,
-          208
-        ],
-        "parameters": {
-          "assignments": {
-            "assignments": [
-              {
-                "id": "field-thread-id",
-                "name": "threadId",
-                "value": "={{ $json.message?.threadId || $json.threadId || $json.data?.threadId || $json.message?.data?.uidFrom || $json.uidFrom || $json.data?.uidFrom }}",
-                "type": "string"
-              },
-              {
-                "id": "field-chat-input",
-                "name": "chatInput",
-                "value": "={{ (typeof $json.message?.data?.content === \"object\" ? ($json.message?.data?.content?.title || \"\") : ($json.message?.data?.content ?? $json.text ?? $json.data?.content ?? $json.content ?? (typeof $json.message === \"string\" ? $json.message : \"\") ?? \"\")).toString().trim().replace(/^\\/test\\s+/i, \"\").trim() }}",
-                "type": "string"
-              },
-              {
-                "id": "field-sender-name",
-                "name": "senderName",
-                "value": "={{ $json.message?.data?.dName || $json.dName || $json.data?.dName || \"Khách\" }}",
-                "type": "string"
-              },
-              {
-                "id": "field-image-url",
-                "name": "imageUrl",
-                "value": "={{ $json.message?.data?.content?.href || $json.message?.data?.content?.thumb || \"\" }}",
-                "type": "string"
-              },
-              {
-                "id": "field-has-user-image",
-                "name": "hasUserImage",
-                "value": "={{ Boolean($json.message?.data?.content?.href || $json.message?.data?.content?.thumb) }}",
-                "type": "boolean"
-              }
-            ]
-          },
-          "options": {}
-        }
-      },
-      {
-        "id": "a1b2c3d4-0005-4000-8000-000000000005",
-        "name": "AI Agent (Sand Outfit)",
-        "type": "@n8n/n8n-nodes-langchain.agent",
-        "typeVersion": 1.7,
-        "position": [
-          1968,
-          208
-        ],
-        "parameters": {
-          "promptType": "define",
-          "text": "={{ $json.chatInput }}",
-          "options": {
-            "systemMessage": "={{ `=== KIẾN THỨC NỀN: QUY TẮC ỨNG XỬ & SKILL TƯ VẤN (skill.md) ===\n${$json.skillMd}\n\n=== KIẾN THỨC NỀN: THÔNG TIN DOANH NGHIỆP & CHÍNH SÁCH (data_company.md) ===\n${$json.dataCompanyMd}\n\n=== DỮ LIỆU ĐẦU VÀO: TOP 12 SẢN PHẨM PHÙ HỢP NHẤT (ĐÃ LỌC TỪ KHO) ===\nTừ khóa nhận diện từ tin nhắn khách: ${JSON.stringify($json.detectedKeywords)}\nDanh sách Top 12 sản phẩm (n: tên sản phẩm, c: loại đồ, m: màu sắc, g: giá thuê, full_url: link sản phẩm, full_img: link ảnh):\n${$json.topProductsJson}\n\n=== QUY TẮC BẮT BUỘC CHỐNG BỊA LINK, BÁO GIÁ & ĐỊNH DẠNG ĐẦU RA ===\n1. CHỐNG BỊA LINK TUYỆT ĐỐI: Chỉ được dùng NGUYÊN VĂN đường dẫn full_url và full_img từ danh sách Top 12 sản phẩm ở trên. Cấm tuyệt đối tự ghép chữ tạo link https://sandoutfit.com/products/... hoặc tự bịa URL ảnh.\n2. BÀN GIAO NHÂN VIÊN (SILENT_HANDOFF):\n   - Nếu trong Top 12 sản phẩm truyền vào KHÔNG có mẫu nào khớp đúng loại đồ và màu sắc khách yêu cầu, hoặc khách gửi ảnh sản phẩm bên ngoài (không có logo/watermark studio Sand Outfit), hoặc thuộc nhóm cần nhân viên xử lý (check kho/tồn kho/lịch thuê/đặt may >=10 bộ/khiếu nại): trả về DUY NHẤT chuỗi SILENT_HANDOFF (không bọc JSON).\n3. ĐỊNH DẠNG JSON ĐẦU RA BẮT BUỘC (khi bot tự trả lời):\n   Chỉ trả về đúng 1 JSON object hợp lệ (không thêm markdown hay giải thích ngoài JSON) gồm đúng 2 trường:\n   {\n     \"message\": \"câu tư vấn ngắn gọn tự nhiên dưới 35 từ, xưng bạn, đệm dạ/ạ/nha, chữ thường đầu câu, báo giá thuê (g) và có thể kèm link trang sản phẩm full_url; TUYỆT ĐỐI KHÔNG chèn link ảnh cdn.hstatic hay product.hstatic vào trong message\",\n     \"image_urls\": [\"full_img_1\", \"full_img_2\"]\n   }\n   - Nếu câu hỏi không cần gửi ảnh (ví dụ hỏi giờ mở cửa, địa chỉ, chính sách thuê, hỏi chung chung gửi link danh mục): để \"image_urls\": [].\n   - Nếu có gửi ảnh mẫu: \"image_urls\" chứa 1 đến tối đa 2 đường dẫn full_img thật từ Top 12.` }}"
-          }
-        }
-      },
-      {
-        "id": "a1b2c3d4-0006-4000-8000-000000000006",
-        "name": "Google Gemini Chat Model",
-        "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
-        "typeVersion": 1,
-        "position": [
-          1776,
-          464
-        ],
-        "parameters": {
-          "modelName": "models/gemini-3.5-flash-lite",
-          "options": {
-            "temperature": 0.4
-          }
-        },
-        "credentials": {
-          "googlePalmApi": {
-            "id": "TeKnt4daVhvEvAKj",
-            "name": "Google Gemini(PaLM) Api account"
-          }
-        }
-      },
-      {
-        "id": "a1b2c3d4-0007-4000-8000-000000000007",
-        "name": "Simple Memory (Theo threadId)",
-        "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
-        "typeVersion": 1.3,
-        "position": [
-          1984,
-          464
-        ],
-        "parameters": {
-          "sessionIdType": "customKey",
-          "sessionKey": "={{ $json.threadId }}",
-          "contextWindowLength": 10
-        }
-      },
-      {
-        "id": "a1b2c3d4-0009-4000-8000-000000000009",
-        "name": "Kiểm tra chuyển nhân viên",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2,
-        "position": [
-          2256,
-          208
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": false,
-              "leftValue": "",
-              "typeValidation": "loose"
-            },
-            "conditions": [
-              {
-                "id": "cond-silent-handoff",
-                "leftValue": "={{ ($json.output || '').includes('SILENT_HANDOFF') }}",
-                "rightValue": true,
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          },
-          "options": {}
-        }
-      },
-      {
-        "id": "a1b2c3d4-0011-4000-8000-000000000011",
-        "name": "Chuẩn bị tin nhắn tư vấn",
-        "type": "n8n-nodes-base.set",
-        "typeVersion": 3.4,
-        "position": [
-          2520,
-          320
-        ],
-        "parameters": {
-          "assignments": {
-            "assignments": [
-              {
-                "id": "normal-reply",
-                "name": "replyText",
-                "value": "={{ $json.output.trim() }}",
-                "type": "string"
-              },
-              {
-                "id": "normal-flag",
-                "name": "handoffFlag",
-                "value": "",
-                "type": "string"
-              },
-              {
-                "id": "normal-thread",
-                "name": "threadId",
-                "value": "={{ $('Chuẩn hóa tin nhắn').item.json.threadId }}",
-                "type": "string"
-              }
-            ]
-          },
-          "options": {}
-        }
-      },
-      {
-        "id": "a1b2c3d4-0003-4000-8000-000000000003",
-        "name": "Wait 5s (Gom tin nhắn)",
-        "webhookId": "sandoutfit-wait-3s",
-        "type": "n8n-nodes-base.wait",
-        "typeVersion": 1.1,
-        "position": [
-          240,
-          208
-        ],
-        "parameters": {
-          "amount": 5,
-          "unit": "seconds"
-        }
-      },
-      {
-        "id": "d8f09b00-616a-43da-9753-abb054c25779",
-        "name": "Gửi tin nhắn Zalo",
-        "type": "n8n-nodes-mtai-zalo-test-trial.zaloSendMessage",
-        "typeVersion": 4,
-        "position": [
-          2848,
-          304
-        ],
-        "parameters": {
-          "threadId": "={{ $json.threadId }}",
-          "type": "={{ $json.msgType }}",
-          "message": "={{ $json.replyText }}",
-          "quote": {},
-          "mentions": {}
-        },
-        "credentials": {
-          "zaloApi": {
-            "id": "YEpc4520dtUx0Ges",
-            "name": "Zalo Credentials account"
-          }
-        }
-      },
-      {
-        "id": "b04c1ef5-e329-4ed2-99a5-992de0f74b0d",
-        "name": "Tách ảnh sản phẩm",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          2780,
-          320
-        ],
-        "parameters": {
-          "jsCode": "const items = $input.all();\nconst out = [];\nconst imgRegex = /(?:https?:\\/\\/|\\/\\/)[^\\s)\\]>\"]+\\.(?:jpg|jpeg|png|webp|jfif|gif)(?:\\?[^\\s)\\]>\"]*)?/gi;\n\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.recentBotReplies) staticData.recentBotReplies = [];\nconst now = Date.now();\nstaticData.recentBotReplies = staticData.recentBotReplies.filter(x => (now - x.ts) < 60000).slice(-20);\n\nfunction normalizeImageUrl(rawUrl) {\n  if (!rawUrl || typeof rawUrl !== 'string') return '';\n  let u = rawUrl.trim().replace(/[.,;!?]+$/, '');\n  if (u.startsWith('//')) u = 'https:' + u;\n  if (u.startsWith('http://')) u = 'https://' + u.slice(7);\n  if (!/^https:\\/\\/[^\\s]+$/i.test(u)) return '';\n  return u.replace(/ /g, '%20');\n}\n\nfunction stripImagesFromText(text) {\n  return String(text || '')\n    .replace(/!\\[[^\\]]*\\]\\(((?:https?:\\/\\/|\\/\\/)[^\\s)]+)\\)/g, '')\n    .replace(/\\[([^\\]]+)\\]\\(((?:https?:\\/\\/|\\/\\/)[^\\s)]+\\.(?:jpg|jpeg|png|webp|jfif|gif)[^\\s)]*)\\)/gi, '$1')\n    .replace(imgRegex, '')\n    .replace(/\\(\\s*\\)/g, '')\n    .replace(/[ \\t]+\\n/g, '\\n')\n    .replace(/\\n{2,}/g, '\\n')\n    .replace(/[ ]{2,}/g, ' ')\n    .trim();\n}\n\nfor (const item of items) {\n  const threadId = item.json.threadId || $('Chuẩn hóa tin nhắn').first().json.threadId;\n  const rawOutput = String(item.json.replyText || item.json.output || '').trim();\n  const msgType = $('Zalo Message Trigger').first().json.message?.type ?? 0;\n\n  let messageText = '';\n  let imageUrls = [];\n\n  // Thử parse JSON { message, image_urls }\n  const cleanedRaw = rawOutput.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n  let parsed = null;\n  try {\n    parsed = JSON.parse(cleanedRaw);\n  } catch (e) {\n    const jsonMatch = cleanedRaw.match(/\\{[\\s\\S]*\\}/);\n    if (jsonMatch) {\n      try { parsed = JSON.parse(jsonMatch[0]); } catch (e2) {}\n    }\n  }\n\n  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {\n    messageText = stripImagesFromText(parsed.message || '');\n    const rawImgs = Array.isArray(parsed.image_urls) ? parsed.image_urls : [];\n    imageUrls = [...new Set(rawImgs.map(normalizeImageUrl).filter(Boolean))].slice(0, 2);\n  } else {\n    const matches = rawOutput.match(imgRegex) || [];\n    imageUrls = [...new Set(matches.map(normalizeImageUrl).filter(Boolean))].slice(0, 2);\n    messageText = stripImagesFromText(rawOutput);\n  }\n\n  if (!messageText) messageText = 'dạ em gửi mình mẫu này nha';\n\n  staticData.recentBotReplies.push({ text: messageText, ts: now });\n\n  out.push({\n    json: {\n      threadId,\n      msgType,\n      replyText: messageText,\n      image_urls: imageUrls,\n      hasImage: imageUrls.length > 0\n    }\n  });\n}\n\nreturn out;"
-        }
-      },
-      {
-        "id": "36991082-d65a-4a00-b4f0-f2aca11cae9b",
-        "name": "Có ảnh đính kèm?",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2,
-        "position": [
-          3040,
-          304
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": false,
-              "leftValue": "",
-              "typeValidation": "loose",
-              "version": 1
-            },
-            "conditions": [
-              {
-                "id": "cond-has-image",
-                "leftValue": "={{ $json.hasImage }}",
-                "rightValue": true,
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          },
-          "options": {}
-        }
-      },
-      {
-        "id": "8743dd55-32f6-47f8-b92f-6c6c1dba955b",
-        "name": "Gửi ảnh Zalo",
-        "type": "n8n-nodes-mtai-zalo-test-trial.zaloSendMessage",
-        "typeVersion": 4,
-        "onError": "continueErrorOutput",
-        "position": [
-          3632,
-          240
-        ],
-        "parameters": {
-          "threadId": "={{ $json.threadId }}",
-          "type": "={{ $json.msgType }}",
-          "message": " ",
-          "quote": {},
-          "mentions": {},
-          "attachments": {
-            "attachment": [
-              {
-                "type": "url",
-                "imageUrl": "={{ $json.image_urls }}"
-              }
-            ]
-          }
-        },
-        "credentials": {
-          "zaloApi": {
-            "id": "YEpc4520dtUx0Ges",
-            "name": "Zalo Credentials account"
-          }
-        }
-      },
-      {
-        "id": "a1b2c3d4-0016-4000-8000-000000000016",
-        "name": "Lưu đệm tin nhắn",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          0,
-          208
-        ],
-        "parameters": {
-          "jsCode": "const item = $input.first().json;\nconst threadId = String(item.threadId || '');\nconst chatInput = String(item.chatInput || '').trim();\nconst senderName = String(item.senderName || 'Khách');\nconst imageUrl = String(item.imageUrl || '').trim();\nconst hasUserImage = Boolean(item.hasUserImage && imageUrl);\n\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.queues) staticData.queues = {};\n\nconst now = Date.now();\nlet buf = staticData.queues[threadId];\nif (!buf || (now - (buf.updatedAt || 0)) > 60000) {\n  buf = { messages: [], imageUrl: '', hasUserImage: false, latestToken: '', updatedAt: now, senderName };\n}\n\nif (chatInput) {\n  buf.messages.push(chatInput);\n}\nif (hasUserImage && imageUrl) {\n  buf.hasUserImage = true;\n  buf.imageUrl = imageUrl;\n}\nconst token = `${now}-${Math.random().toString(36).slice(2, 8)}`;\nbuf.latestToken = token;\nbuf.updatedAt = now;\nbuf.senderName = senderName;\nstaticData.queues[threadId] = buf;\n\nreturn [{\n  json: {\n    threadId,\n    token,\n    senderName\n  }\n}];"
-        }
-      },
-      {
-        "id": "a1b2c3d4-0017-4000-8000-000000000017",
-        "name": "Kiểm tra lượt cuối & Gộp tin",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          480,
-          208
-        ],
-        "parameters": {
-          "jsCode": "const item = $input.first().json;\nconst threadId = String(item.threadId || '');\nconst token = String(item.token || '');\n\nconst staticData = $getWorkflowStaticData('global');\nconst buf = staticData.queues?.[threadId];\n\nif (!buf || buf.latestToken !== token) {\n  return [{\n    json: {\n      shouldProcess: false,\n      threadId,\n      chatInput: '',\n      imageUrl: '',\n      hasUserImage: false,\n      senderName: item.senderName || 'Khách'\n    }\n  }];\n}\n\nconst combinedText = buf.messages.join(' ').replace(/\\s{2,}/g, ' ').trim();\nconst senderName = buf.senderName || item.senderName || 'Khách';\nconst imageUrl = buf.imageUrl || '';\nconst hasUserImage = Boolean(buf.hasUserImage && imageUrl);\ndelete staticData.queues[threadId];\n\nreturn [{\n  json: {\n    shouldProcess: true,\n    threadId,\n    chatInput: combinedText,\n    imageUrl,\n    hasUserImage,\n    senderName\n  }\n}];"
-        }
-      },
-      {
-        "id": "a1b2c3d4-0018-4000-8000-000000000018",
-        "name": "Có phải lượt cuối?",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2,
-        "position": [
-          720,
-          208
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": false,
-              "leftValue": "",
-              "typeValidation": "loose",
-              "version": 1
-            },
-            "conditions": [
-              {
-                "id": "cond-is-latest",
-                "leftValue": "={{ $json.shouldProcess }}",
-                "rightValue": true,
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          },
-          "options": {}
-        }
-      },
-      {
-        "id": "a1b2c3d4-0022-4000-8000-000000000022",
-        "name": "Có ảnh khách gửi?",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2,
-        "position": [
-          960,
-          208
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": false,
-              "leftValue": "",
-              "typeValidation": "loose",
-              "version": 1
-            },
-            "conditions": [
-              {
-                "id": "cond-user-image",
-                "leftValue": "={{ $json.hasUserImage }}",
-                "rightValue": true,
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          },
-          "options": {}
-        }
-      },
-      {
-        "id": "a1b2c3d4-0023-4000-8000-000000000023",
-        "name": "Tải ảnh khách gửi",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.2,
-        "position": [
-          1200,
-          -16
-        ],
-        "parameters": {
-          "url": "={{ $json.imageUrl }}",
-          "options": {
-            "response": {
-              "response": {
-                "responseFormat": "file"
-              }
-            }
-          }
-        }
-      },
-      {
-        "id": "a1b2c3d4-0024-4000-8000-000000000024",
-        "name": "Gemini Vision (Phân tích ảnh)",
-        "type": "@n8n/n8n-nodes-langchain.googleGemini",
-        "typeVersion": 1,
-        "position": [
-          1440,
-          -16
-        ],
-        "parameters": {
-          "resource": "image",
-          "operation": "analyze",
-          "modelId": {
-            "__rl": true,
-            "value": "models/gemini-3.5-flash-lite",
-            "mode": "list",
-            "cachedResultName": "Gemini 3.5 Flash Lite"
-          },
-          "text": "Phân tích chi tiết trang phục trong ảnh này (loại trang phục, kiểu dáng, màu sắc, chất liệu, họa tiết, nam/nữ, phong cách) bằng tiếng Việt ngắn gọn để đối chiếu tìm mẫu tương tự trong kho Sand Outfit.",
-          "inputType": "binary",
-          "options": {}
-        },
-        "credentials": {
-          "googlePalmApi": {
-            "id": "TeKnt4daVhvEvAKj",
-            "name": "Google Gemini(PaLM) Api account"
-          }
-        }
-      },
-      {
-        "id": "a1b2c3d4-0025-4000-8000-000000000025",
-        "name": "Gộp mô tả ảnh vào chatInput",
-        "type": "n8n-nodes-base.set",
-        "typeVersion": 3.4,
-        "position": [
-          1680,
-          -16
-        ],
-        "parameters": {
-          "assignments": {
-            "assignments": [
-              {
-                "id": "vision-chat-input",
-                "name": "chatInput",
-                "value": "={{ ($('Có phải lượt cuối?').item.json.chatInput ? $('Có phải lượt cuối?').item.json.chatInput + '\\n' : '') + '[Khách gửi ảnh mẫu trang phục - Phân tích Gemini Vision]: ' + ($json.content?.parts?.[0]?.text || $json.text || $json.output || JSON.stringify($json)) }}",
-                "type": "string"
-              },
-              {
-                "id": "vision-thread-id",
-                "name": "threadId",
-                "value": "={{ $('Có phải lượt cuối?').item.json.threadId }}",
-                "type": "string"
-              },
-              {
-                "id": "vision-sender-name",
-                "name": "senderName",
-                "value": "={{ $('Có phải lượt cuối?').item.json.senderName }}",
-                "type": "string"
-              }
-            ]
-          },
-          "options": {}
-        }
-      },
-      {
-        "id": "a1b2c3d4-0026-4000-8000-000000000026",
-        "name": "Kiểm tra Mute & Lệnh /bot on",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          448,
-          208
-        ],
-        "parameters": {
-          "jsCode": "const items = $input.all();\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.mutedThreads) staticData.mutedThreads = {};\nif (!staticData.recentBotReplies) staticData.recentBotReplies = [];\n\nconst now = Date.now();\nconst out = [];\n\nfor (const item of items) {\n  const j = item.json || {};\n  const threadId = String(\n    j.message?.threadId || j.threadId || j.data?.threadId || j.message?.data?.uidFrom || j.uidFrom || j.data?.uidFrom || ''\n  );\n  const isSelf = Boolean(j.message?.isSelf ?? j.isSelf ?? j.data?.isSelf ?? false);\n  const rawText = (\n    typeof j.message?.data?.content === 'object'\n      ? (j.message?.data?.content?.title || '')\n      : (j.message?.data?.content ?? j.text ?? j.data?.content ?? j.content ?? (typeof j.message === 'string' ? j.message : '') ?? '')\n  ).toString().trim();\n\n  // 1. Chặn tin nhắn echo do chính bot vừa gửi (tránh lặp vô hạn)\n  if (isSelf && rawText) {\n    const isBotEcho =\n      rawText.includes('[BOT]') ||\n      staticData.recentBotReplies.some(r => (now - r.ts) < 60000 && r.text === rawText);\n    if (isBotEcho) {\n      continue;\n    }\n  }\n\n  // 2. Nếu tin nhắn là /bot on: Xóa threadId khỏi mutedThreads và dừng luồng ngay lập tức\n  if (rawText.toLowerCase() === '/bot on') {\n    if (threadId) {\n      delete staticData.mutedThreads[threadId];\n      if (staticData.queues) delete staticData.queues[threadId];\n    }\n    continue;\n  }\n\n  // 3. Nếu threadId có trong mutedThreads và tin nhắn không phải /bot on: Dừng luồng ngay lập tức\n  if (threadId && staticData.mutedThreads[threadId]) {\n    continue;\n  }\n\n  out.push({ json: { ...j, _botBlocked: false } });\n}\n\nreturn out;"
-        }
-      },
-      {
-        "id": "a1b2c3d4-0027-4000-8000-000000000027",
-        "name": "Bot đang mở?",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2,
-        "position": [
-          -480,
-          200
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": false,
-              "leftValue": "",
-              "typeValidation": "loose",
-              "version": 1
-            },
-            "conditions": [
-              {
-                "id": "cond-bot-not-muted",
-                "leftValue": "={{ $json._botBlocked !== true }}",
-                "rightValue": true,
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true"
-                }
-              }
-            ],
-            "combinator": "and"
-          },
-          "options": {}
-        }
-      },
-      {
-        "id": "a1b2c3d4-0028-4000-8000-000000000028",
-        "name": "Khóa bot vĩnh viễn (Mute)",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          2520,
-          40
-        ],
-        "parameters": {
-          "jsCode": "const staticData = $getWorkflowStaticData('global');\nif (!staticData.mutedThreads) staticData.mutedThreads = {};\n\nconst lastMsgData = $('Có phải lượt cuối?').first().json;\nconst threadId = String(lastMsgData.threadId || '');\nif (threadId) {\n  staticData.mutedThreads[threadId] = true;\n}\n\nreturn [{\n  json: {\n    threadId,\n    mutedPermanently: Boolean(threadId),\n    senderName: lastMsgData.senderName || 'Khách hàng',\n    chatInput: lastMsgData.chatInput || ''\n  }\n}];"
-        }
-      },
-      {
-        "id": "a1b2c3d4-0030-4000-8000-000000000030",
-        "name": "Soạn thông báo nhân viên",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          2780,
-          40
-        ],
-        "parameters": {
-          "jsCode": "const lastMsgData = $('Có phải lượt cuối?').first().json;\nconst triggerMsg = $('Zalo Message Trigger').first().json;\n\nconst customerName = lastMsgData.senderName || 'Khách hàng';\nconst customerQuestion = lastMsgData.chatInput || '';\nconst customerThreadId = lastMsgData.threadId || '';\nconst msgType = triggerMsg.message?.type ?? 0;\n\n// Thay bằng threadId nhóm/tài khoản nhân viên điều phối khi chạy thật (hiện mặc định gửi vào chính threadId đang test)\nconst staffThreadId = customerThreadId;\n\nconst staffMessage = [\n  '[BOT] 🔔 BÀN GIAO NHÂN VIÊN (SILENT HANDOFF)',\n  `• Khách hàng: ${customerName}`,\n  `• Tin nhắn khách gửi: ${customerQuestion}`,\n  `• Thread ID: ${customerThreadId}`\n].join('\\n');\n\nreturn [{\n  json: {\n    staffThreadId,\n    msgType,\n    staffMessage\n  }\n}];"
-        }
-      },
-      {
-        "id": "a1b2c3d4-0031-4000-8000-000000000031",
-        "name": "Gửi thông báo nhân viên (Zalo)",
-        "type": "n8n-nodes-mtai-zalo-test-trial.zaloSendMessage",
-        "typeVersion": 4,
-        "position": [
-          3040,
-          40
-        ],
-        "parameters": {
-          "threadId": "={{ $json.staffThreadId }}",
-          "type": "={{ $json.msgType }}",
-          "message": "={{ $json.staffMessage }}",
-          "quote": {},
-          "mentions": {}
-        },
-        "credentials": {
-          "zaloApi": {
-            "id": "YEpc4520dtUx0Ges",
-            "name": "Zalo Credentials account"
-          }
-        }
-      },
-      {
-        "id": "a1b2c3d4-0032-4000-8000-000000000032",
-        "name": "Đọc Skill & Data Công Ty",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          1456,
-          208
-        ],
-        "parameters": {
-          "jsCode": "const fs = require('fs');\nconst items = $input.all();\n\nlet skillMd = '';\nlet dataCompanyMd = '';\ntry {\n  skillMd = fs.readFileSync('/home/node/.n8n/skill.md', 'utf8').trim();\n} catch (e) {\n  skillMd = 'Không đọc được file /home/node/.n8n/skill.md: ' + e.message;\n}\ntry {\n  dataCompanyMd = fs.readFileSync('/home/node/.n8n/data_company.md', 'utf8').trim();\n} catch (e) {\n  dataCompanyMd = 'Không đọc được file /home/node/.n8n/data_company.md: ' + e.message;\n}\n\nreturn items.map(item => ({\n  json: {\n    ...item.json,\n    skillMd,\n    dataCompanyMd\n  }\n}));"
-        }
-      },
-      {
-        "id": "e6965d6f-2523-4ed6-8155-e80f0ae8b17c",
-        "name": "Đọc File Sản Phẩm Clean",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          1632,
-          208
-        ],
-        "parameters": {
-          "jsCode": "const fs = require('fs');\nconst items = $input.all();\n\nlet productsList = [];\nlet productsLoadError = '';\ntry {\n  const raw = fs.readFileSync('/home/node/.n8n/sandoutfit_products_clean.json', 'utf8');\n  const parsed = JSON.parse(raw);\n  if (Array.isArray(parsed)) productsList = parsed;\n} catch (e) {\n  productsLoadError = 'Không đọc được file /home/node/.n8n/sandoutfit_products_clean.json: ' + e.message;\n}\n\nreturn items.map(item => ({\n  json: {\n    ...item.json,\n    productsList,\n    productsLoadError\n  }\n}));"
-        }
-      },
-      {
-        "id": "c04f4275-55ad-4d2e-8f28-30c354afc856",
-        "name": "Lọc Sản Phẩm Thông Minh (Pre-filter)",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          1808,
-          208
-        ],
-        "parameters": {
-          "jsCode": "const items = $input.all();\n\nfunction normVi(s) {\n  return String(s || '')\n    .normalize('NFD')\n    .replace(/[\\u0300-\\u036f]/g, '')\n    .replace(/[đĐ]/g, 'd')\n    .toLowerCase()\n    .trim();\n}\n\nconst CLOTHING_TYPES = [\n  'tứ thân', 'bà ba', 'áo dài', 'yếm', 'vest', 'hiện đại', 'múa', 'cổ trang',\n  'dân tộc', 'hanbok', 'kimono', 'sườn xám', 'cosplay', 'váy', 'đầm',\n  'áo khoác', 'jumpsuit', 'hầu đồng', 'chú hề', 'noel', 'tết', 'dạ hội',\n  'công sở', 'thể thao', 'học sinh', 'lính', 'bác sĩ', 'phù thủy', 'công chúa',\n  'hoàng tử', 'nữ hoàng', 'outfit', 'sơ mi', 'chân váy', 'boot', 'giày',\n  'nón', 'mấn', 'quạt', 'phụ kiện', 'hiphop', 'kpop', 'nhảy', 'biểu diễn',\n  'văn nghệ', 'cô dâu', 'chú rể', 'hán phục', 'việt phục', 'nhật bình',\n  'áo tấc', 'ngũ thân', 'giao lĩnh', 'thủy thủ', 'cao bồi', 'cướp biển',\n  'siêu nhân', 'công an', 'bộ đội', 'yukata', 'tây tạng', 'ấn độ', 'thái lan'\n];\n\nconst COLORS = [\n  'xanh dương', 'xanh lá', 'xanh ngọc', 'xanh coban', 'xanh rêu', 'xanh đen',\n  'xanh than', 'xanh pastel', 'vàng đồng', 'ánh kim', 'rượu vang', 'bã trầu',\n  'đỏ', 'trắng', 'đen', 'xanh', 'vàng', 'hồng', 'tím', 'cam', 'nâu', 'bạc',\n  'xám', 'ghi', 'kem', 'be', 'nude', 'đô'\n];\n\nconst STOPWORDS = new Set([\n  'shop', 'cho', 'em', 'minh', 'ban', 'anh', 'chi', 'co', 'khong', 'ko', 'k',\n  'a', 'nha', 'nhe', 'voi', 'mau', 'nao', 'do', 'thue', 'mua', 'gia', 'bao',\n  'nhieu', 'xem', 'gui', 'anh', 'hinh', 'can', 'tim', 'muon', 'lay', 'ngay',\n  'bo', 'cai', 'chiec', 'loai', 'kieu', 'trang', 'phuc', 'mac', 'di', 'the',\n  'duoc', 'khach', 'hoi', 've', 'cua', 'tu', 'van', 'giup', 'nhe', 'ne'\n]);\n\nfunction buildFullUrl(u) {\n  const s = String(u || '').trim();\n  if (!s) return '';\n  if (/^https?:\\/\\//i.test(s)) return s;\n  return 'https://sandoutfit.com/products/' + s.replace(/^\\/?(products\\/)?/, '');\n}\n\nfunction buildFullImg(i) {\n  let s = String(i || '').trim();\n  if (!s) return '';\n  if (s.startsWith('//')) s = 'https:' + s;\n  else if (s.startsWith('http://')) s = 'https://' + s.slice(7);\n  else if (!/^https?:\\/\\//i.test(s)) {\n    s = 'https://cdn.hstatic.net/products/200000774833/' + s.replace(/^\\/+/, '');\n  }\n  return s.replace(/ /g, '%20');\n}\n\nfunction matchKeywords(rawText, normText, dict) {\n  const found = [];\n  for (const kw of dict) {\n    const kwNorm = normVi(kw);\n    const re = new RegExp('(^|\\\\s|[,.;:!?/()])' + kwNorm.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&') + '($|\\\\s|[,.;:!?/()])', 'i');\n    if (rawText.includes(kw) || re.test(normText)) {\n      if (!found.some(f => f !== kw && normVi(f).includes(kwNorm))) {\n        found.push(kw);\n      }\n    }\n  }\n  return found;\n}\n\nreturn items.map(item => {\n  const { productsList, ...restJson } = item.json;\n  const list = Array.isArray(productsList) ? productsList : [];\n  const chatRaw = String(restJson.chatInput || '').toLowerCase();\n  const chatNorm = normVi(chatRaw);\n\n  const detectedTypes = matchKeywords(chatRaw, chatNorm, CLOTHING_TYPES);\n  const detectedColors = matchKeywords(chatRaw, chatNorm, COLORS);\n\n  const usedNormWords = new Set(\n    [...detectedTypes, ...detectedColors].flatMap(k => normVi(k).split(/\\s+/))\n  );\n  const extraKws = chatNorm\n    .replace(/[^\\p{L}\\p{N}\\s]/gu, ' ')\n    .split(/\\s+/)\n    .filter(w => w.length >= 2 && !STOPWORDS.has(w) && !usedNormWords.has(w));\n\n  const scored = [];\n  for (const p of list) {\n    if (!p || !p.n) continue;\n\n    const nRaw = String(p.n || '').toLowerCase();\n    const cRaw = String(p.c || '').toLowerCase();\n    const mRaw = String(p.m || '').toLowerCase();\n\n    const nNorm = normVi(nRaw);\n    const cNorm = normVi(cRaw);\n    const mNorm = normVi(mRaw);\n\n    let typeScore = 0;\n    let colorScore = 0;\n    let extraScore = 0;\n\n    for (const t of detectedTypes) {\n      const tNorm = normVi(t);\n      let hit = false;\n      if (nRaw.includes(t)) { typeScore += 25; hit = true; }\n      else if (nNorm.includes(tNorm)) { typeScore += 18; hit = true; }\n      if (cRaw.includes(t)) { typeScore += 20; hit = true; }\n      else if (cNorm.includes(tNorm)) { typeScore += 14; hit = true; }\n      if (!hit && mNorm.includes(tNorm)) { typeScore += 5; }\n    }\n\n    for (const col of detectedColors) {\n      const colNorm = normVi(col);\n      if (mRaw.includes(col)) { colorScore += 25; }\n      else if (mNorm.includes(colNorm)) { colorScore += 18; }\n      if (nRaw.includes(col)) { colorScore += 15; }\n      else if (nNorm.includes(colNorm)) { colorScore += 10; }\n    }\n\n    for (const kw of extraKws) {\n      if (nNorm.includes(kw)) extraScore += 8;\n      if (cNorm.includes(kw)) extraScore += 5;\n      if (mNorm.includes(kw)) extraScore += 6;\n    }\n\n    const hasType = typeScore > 0;\n    const hasColor = colorScore > 0;\n    let totalScore = typeScore + colorScore + extraScore;\n    if (hasType && hasColor) {\n      totalScore += 60;\n    }\n\n    if (totalScore <= 0) continue;\n\n    scored.push({\n      score: totalScore,\n      n: p.n,\n      c: p.c || '',\n      m: p.m || '',\n      g: p.g || '',\n      full_url: buildFullUrl(p.u),\n      full_img: buildFullImg(p.i)\n    });\n  }\n\n  scored.sort((a, b) => b.score - a.score);\n  const topProducts = scored.slice(0, 12).map(({ score, ...rest }) => rest);\n\n  return {\n    json: {\n      ...restJson,\n      detectedKeywords: {\n        types: detectedTypes,\n        colors: detectedColors,\n        extra: extraKws\n      },\n      matchedCount: scored.length,\n      topProducts,\n      topProductsJson: JSON.stringify(topProducts, null, 2)\n    }\n  };\n});"
-        }
-      },
-      {
-        "id": "2cc7d213-7b04-4cfe-a6af-ff7e17a48d05",
-        "name": "Split Out Ảnh",
-        "type": "n8n-nodes-base.splitOut",
-        "typeVersion": 1,
-        "position": [
-          3248,
-          240
-        ],
-        "parameters": {
-          "fieldToSplitOut": "image_urls",
-          "include": "allOtherFields",
-          "options": {}
-        }
-      },
-      {
-        "id": "b9b0e937-a558-47aa-a44b-5135937c7b2b",
-        "name": "Tải Ảnh Sản Phẩm",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.2,
-        "position": [
-          3440,
-          240
-        ],
-        "parameters": {
-          "url": "={{ $json.image_urls }}",
-          "options": {
-            "response": {
-              "response": {
-                "responseFormat": "file"
-              }
-            }
-          }
-        }
-      }
-    ],
-    "connections": {
-      "Zalo Message Trigger": {
-        "main": [
-          [
-            {
-              "node": "Kiểm tra Mute & Lệnh /bot on",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Lọc tin nhắn khách": {
-        "main": [
-          [
-            {
-              "node": "Bot đang mở?",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          []
-        ]
-      },
-      "Chuẩn hóa tin nhắn": {
-        "main": [
-          [
-            {
-              "node": "Lưu đệm tin nhắn",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Google Gemini Chat Model": {
-        "ai_languageModel": [
-          [
-            {
-              "node": "AI Agent (Sand Outfit)",
-              "type": "ai_languageModel",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Simple Memory (Theo threadId)": {
-        "ai_memory": [
-          [
-            {
-              "node": "AI Agent (Sand Outfit)",
-              "type": "ai_memory",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "AI Agent (Sand Outfit)": {
-        "main": [
-          [
-            {
-              "node": "Kiểm tra chuyển nhân viên",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Kiểm tra chuyển nhân viên": {
-        "main": [
-          [
-            {
-              "node": "Khóa bot vĩnh viễn (Mute)",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Chuẩn bị tin nhắn tư vấn",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Chuẩn bị tin nhắn tư vấn": {
-        "main": [
-          [
-            {
-              "node": "Tách ảnh sản phẩm",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Wait 5s (Gom tin nhắn)": {
-        "main": [
-          [
-            {
-              "node": "Kiểm tra lượt cuối & Gộp tin",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Gửi tin nhắn Zalo": {
-        "main": [
-          []
-        ]
-      },
-      "Tách ảnh sản phẩm": {
-        "main": [
-          [
-            {
-              "node": "Gửi tin nhắn Zalo",
-              "type": "main",
-              "index": 0
-            },
-            {
-              "node": "Có ảnh đính kèm?",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Có ảnh đính kèm?": {
-        "main": [
-          [
-            {
-              "node": "Split Out Ảnh",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          []
-        ]
-      },
-      "Lưu đệm tin nhắn": {
-        "main": [
-          [
-            {
-              "node": "Wait 5s (Gom tin nhắn)",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Kiểm tra lượt cuối & Gộp tin": {
-        "main": [
-          [
-            {
-              "node": "Có phải lượt cuối?",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Có phải lượt cuối?": {
-        "main": [
-          [
-            {
-              "node": "Có ảnh khách gửi?",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          []
-        ]
-      },
-      "Gửi ảnh Zalo": {
-        "main": [
-          []
-        ]
-      },
-      "Có ảnh khách gửi?": {
-        "main": [
-          [
-            {
-              "node": "Tải ảnh khách gửi",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Đọc Skill & Data Công Ty",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Tải ảnh khách gửi": {
-        "main": [
-          [
-            {
-              "node": "Gemini Vision (Phân tích ảnh)",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Gemini Vision (Phân tích ảnh)": {
-        "main": [
-          [
-            {
-              "node": "Gộp mô tả ảnh vào chatInput",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Gộp mô tả ảnh vào chatInput": {
-        "main": [
-          [
-            {
-              "node": "Đọc Skill & Data Công Ty",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Kiểm tra Mute & Lệnh /bot on": {
-        "main": [
-          [
-            {
-              "node": "Lọc tin nhắn khách",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Bot đang mở?": {
-        "main": [
-          [
-            {
-              "node": "Chuẩn hóa tin nhắn",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          []
-        ]
-      },
-      "Soạn thông báo nhân viên": {
-        "main": [
-          [
-            {
-              "node": "Gửi thông báo nhân viên (Zalo)",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Đọc Skill & Data Công Ty": {
-        "main": [
-          [
-            {
-              "node": "Đọc File Sản Phẩm Clean",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Khóa bot vĩnh viễn (Mute)": {
-        "main": [
-          [
-            {
-              "node": "Soạn thông báo nhân viên",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Đọc File Sản Phẩm Clean": {
-        "main": [
-          [
-            {
-              "node": "Lọc Sản Phẩm Thông Minh (Pre-filter)",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Lọc Sản Phẩm Thông Minh (Pre-filter)": {
-        "main": [
-          [
-            {
-              "node": "AI Agent (Sand Outfit)",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Split Out Ảnh": {
-        "main": [
-          [
-            {
-              "node": "Tải Ảnh Sản Phẩm",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Tải Ảnh Sản Phẩm": {
-        "main": [
-          [
-            {
-              "node": "Gửi ảnh Zalo",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      }
-    },
-    "nodeGroups": [],
-    "authors": "SandOutfit 01",
-    "name": null,
-    "description": null,
-    "autosaved": false,
-    "createdAt": "2026-12-02T11:59:20.570Z",
-    "updatedAt": "2026-12-02T11:59:20.570Z",
-    "workflowPublishHistory": [
-      {
-        "id": 77,
-        "workflowId": "6PEiphNBz0R5KBYK",
-        "versionId": "44682dff-ec50-4963-a939-c7a2ccbbe3eb",
-        "event": "activated",
-        "userId": "e1b0586c-8960-43b3-99b4-f92cb10cd516",
-        "createdAt": "2026-12-02T11:59:20.845Z"
-      },
-      {
-        "id": 78,
-        "workflowId": "6PEiphNBz0R5KBYK",
-        "versionId": "44682dff-ec50-4963-a939-c7a2ccbbe3eb",
-        "event": "deactivated",
-        "userId": "e1b0586c-8960-43b3-99b4-f92cb10cd516",
-        "createdAt": "2026-12-02T11:59:21.005Z"
-      },
-      {
-        "id": 79,
-        "workflowId": "6PEiphNBz0R5KBYK",
-        "versionId": "44682dff-ec50-4963-a939-c7a2ccbbe3eb",
-        "event": "activated",
-        "userId": "e1b0586c-8960-43b3-99b4-f92cb10cd516",
-        "createdAt": "2026-12-02T11:59:21.635Z"
-      }
-    ]
-  },
-  "parentFolder": null
+  ]
 }

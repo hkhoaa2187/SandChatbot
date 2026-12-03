@@ -1,8 +1,22 @@
 services:
+  visual-search:
+    build:
+      context: .
+      dockerfile: Dockerfile.visual
+    container_name: sandoutfit-visual-search
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3457:3457"
+    volumes:
+      - ./sandoutfit_rag_index.json:/app/sandoutfit_rag_index.json:ro
+      - ./sandoutfit_visual_embeddings.npz:/app/sandoutfit_visual_embeddings.npz:ro
+
   n8n:
     image: docker.n8n.io/n8nio/n8n:latest
     container_name: n8n
     restart: unless-stopped
+    depends_on:
+      - visual-search
     ports:
       - "5678:5678"
     environment:
@@ -10,8 +24,28 @@ services:
       - TZ=Asia/Ho_Chi_Minh
       - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
       - NODE_FUNCTION_ALLOW_BUILTIN=fs
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - VISUAL_SEARCH_URL=http://visual-search:3457
+      # === BỘ NHỚ SUPABASE (TÙY CHỌN) ===
+      - SUPABASE_URL=
+      - SUPABASE_SERVICE_ROLE_KEY=
+      # === CẤU HÌNH BÀN GIAO NHÂN VIÊN & TEST ===
+      # Điền Thread ID nhóm Zalo nội bộ của nhân viên khi chạy thật.
+      # Để trống = KHÔNG gửi tin nhắn [BOT] BÀN GIAO NHÂN VIÊN ra Zalo (an toàn tuyệt đối, không bao giờ gửi nhầm vào chat khách).
+      - STAFF_ZALO_THREAD_ID=
+      # 1 = Nhóm Zalo (mặc định), 0 = Chat cá nhân nhân viên
+      - STAFF_ZALO_MSG_TYPE=1
+      # Để trống = bot trả lời TẤT CẢ khách hàng thật.
+      # Nếu muốn chỉ test trên 1-2 nick/nhóm cụ thể, điền các threadId cách nhau bởi dấu phẩy
+      - TEST_ALLOWED_THREAD_IDS=
     volumes:
       - n8n_data:/home/node/.n8n
+      - ./skill.md:/home/node/.n8n/skill.md:ro
+      - ./data_company.md:/home/node/.n8n/data_company.md:ro
+      - ./collections_map.json:/home/node/.n8n/collections_map.json:ro
+      - ./rag_attributes_taxonomy.json:/home/node/.n8n/rag_attributes_taxonomy.json:ro
+      - ./sandoutfit_rag_index.json:/home/node/.n8n/sandoutfit_rag_index.json:ro
+      - ./data_raw/sandoutfit_products_clean.json:/home/node/.n8n/sandoutfit_products_clean.json:ro
 
 volumes:
   n8n_data:

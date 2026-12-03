@@ -1,0 +1,19 @@
+# Bảo mật API key & cấu hình local
+.env
+.env.local
+.env.*.local
+
+# File trạng thái tạm & SQLite memory local
+bot_state*.json
+sandoutfit_memory.db*
+*.db
+*.db-wal
+*.db-shm
+
+# Python & Node cache / artifacts
+__pycache__/
+*.pyc
+*.pyo
+node_modules/
+.DS_Store
+Thumbs.db

@@ -100,9 +100,9 @@ const simulatorMetrics = { totalTurns: 0, fastPath: 0, visualExact: 0, nonOutfit
 function makeShortName(rawName, maxLen = 40) {
   let s = String(rawName || '').normalize('NFC').trim();
   if (!s) return 'Mẫu Sand Outfit';
-  const isSet = /outfit\s+phối\s+sẵn/i.test(s);
-  s = s.replace(/^OUTFIT\s+PHỐI\s+SẴN\s*\(?/i, '').replace(/\)\s*$/, '').trim();
-  s = s.replace(/^[A-Z]{2,5}\d{3,5}[A-Z]?\s*[-–:]?\s*/i, '').trim();
+  const isSet = /outfit\s+(?:phối\s+sẵn|cặp)/i.test(s);
+  s = s.replace(/^OUTFIT\s+(?:PHỐI\s+SẴN|CẶP)\s*(?:[-–:]\s*)?\(?/i, '').replace(/\)\s*$/, '').trim();
+  s = s.replace(/^[A-Z]{2,5}\d{3,5}[A-Z]?\s*[-–:]?\s*/i, '').replace(/^[-–:(\s]+/, '').trim();
   s = s.replace(/\s*\(kèm[^)]*\)/gi, '').replace(/\s*phối\s*\)/gi, '').replace(/\s*phối\s*$/i, '').trim();
   s = s.replace(/\s+/g, ' ');
   if (isSet && s.length < maxLen - 6) s += ' (Set)';
@@ -110,7 +110,10 @@ function makeShortName(rawName, maxLen = 40) {
     const cut = s.slice(0, maxLen).replace(/\s+\S*$/, '').trim();
     s = cut || s.slice(0, maxLen);
   }
-  s = s.replace(/\s*\([^)]*$/, '').replace(/\s*[-–,/]\s*$/, '').trim();
+  const stripped = s.replace(/\s*\([^)]*$/, '').trim();
+  if (stripped.length >= 6) s = stripped;
+  else s = s.replace(/\(/g, '').trim();
+  s = s.replace(/\s*[-–,/]\s*$/, '').trim();
   return s || 'Mẫu Sand Outfit';
 }
 
@@ -229,15 +232,25 @@ function generateMockAiOutput(userText, preJson, { hasUserImage, mockPhotoType, 
     });
   }
 
+  if (mode === 'NO_EXACT_MATCH') {
+    const browseUrl = preJson.browseUrl || preJson.parentCollectionUrl || preJson.searchUrl || '';
+    const linkPart = browseUrl ? ` Bạn xem thêm toàn bộ danh mục tại ${browseUrl} hoặc` : ' Bạn';
+    return JSON.stringify({
+      message: `dạ hiện tại em lọc đúng tiêu chí bạn hỏi chưa thấy mẫu khớp chính xác ạ.${linkPart} nới nhẹ màu sắc/tầm giá để em tìm mẫu gần nhất gửi bạn chọn nha`,
+      image_urls: []
+    });
+  }
+
   if (mode === 'RAG_TOP5' && top4.length > 0) {
     const imgs = top4.map((p) => p.full_img).filter(Boolean);
     const browseUrl = preJson.browseUrl || preJson.parentCollectionUrl || preJson.searchUrl || '';
     const header = preJson.priceRange ? `dạ mẫu bên em giá thuê từ ${preJson.priceRange} nha bạn:` : 'dạ bên em có mấy mẫu phù hợp nè bạn:';
     const lines = top4.map((p, i) => `${i + 1}. ${p.sn || makeShortName(p.n)} — ${p.gp || makeShortPrice(p)}`);
     const moreHint = preJson.hasMore ? ', hoặc nhắn "xem thêm" để xem tiếp nha' : ' nha';
+    const buyNote = /\bmua\b/i.test(t) ? '\n(lưu ý mua đứt/may đo bên em nhận từ 10 bộ trở lên ạ)' : '';
     const linkTail = browseUrl ? `\nXem thêm toàn bộ mẫu tại: ${browseUrl}` : '';
     return JSON.stringify({
-      message: `${header}\n${lines.join('\n')}\nưng mẫu nào nhắn số 1-${imgs.length} em gửi link chi tiết${moreHint}${linkTail}`,
+      message: `${header}\n${lines.join('\n')}\nưng mẫu nào nhắn số 1-${imgs.length} em gửi link chi tiết${moreHint}${buyNote}${linkTail}`,
       image_urls: imgs
     });
   }
@@ -259,43 +272,68 @@ function generateMockAiOutput(userText, preJson, { hasUserImage, mockPhotoType, 
     });
   }
 
-  if (/địa chỉ|ở đâu|chỗ nào|đường nào/i.test(t)) {
+  const tNorm = stripDiacriticsForSearch(t);
+  if (/^(?:cam on|thank|thanks|tks|da cam on|cam on shop)/i.test(tNorm)) {
+    return JSON.stringify({
+      message: 'dạ không có chi ạ, cần tư vấn thêm mẫu đồ hay check lịch thuê bạn cứ nhắn em nha!',
+      image_urls: []
+    });
+  }
+  if (/hotline|so dien thoai|sdt|lien he|goi dien/i.test(tNorm)) {
+    return JSON.stringify({
+      message: 'dạ hotline/zalo của Sand Outfit là 093 490 7714 ạ, shop ở 195/9 nguyễn văn thương, bình thạnh, tp.hcm (mở cửa 9h00 - 20h00 hàng ngày) nha bạn',
+      image_urls: []
+    });
+  }
+  if (/dia chi|o dau|cho nao|duong nao/i.test(tNorm)) {
     return JSON.stringify({
       message: 'dạ shop ở 195/9 nguyễn văn thương, bình thạnh, tp.hcm ạ, mở cửa 9h00 - 20h00 mỗi ngày từ thứ 2 tới chủ nhật nha bạn',
       image_urls: []
     });
   }
-  if (/giờ mở|mấy giờ|mở cửa/i.test(t)) {
+  if (/gio mo|may gio|mo cua/i.test(tNorm)) {
     return JSON.stringify({
       message: 'dạ bên em mở cửa từ 9h00 đến 20h00 hàng ngày (thứ 2 đến chủ nhật, không nghỉ trưa) nha bạn',
       image_urls: []
     });
   }
-  if (/phụ thu|trễ\s*\d*\s*ngày|quá\s*hạn/i.test(t)) {
+  if (/lam rach|rach do|dinh ban|hu hong|den bu|mat phu kien|mat do/i.test(tNorm)) {
+    return JSON.stringify({
+      message: 'dạ vết bẩn thông thường bên em miễn phí giặt ủi ạ (khách không cần tự giặt). Trường hợp rách nặng hoặc hư hỏng/mất phụ kiện thì shop sẽ kiểm tra thực tế và báo phí sửa chữa/đền bù hợp lý nha bạn',
+      image_urls: []
+    });
+  }
+  if (/phu thu|tre\s*\d*\s*ngay|qua\s*han/i.test(tNorm)) {
     return JSON.stringify({
       message: 'dạ thuê tiêu chuẩn 3 ngày tính theo ngày lấy ạ, từ ngày thứ 4 trở đi bên em phụ thu thêm 30%/ngày trên giá thuê nha bạn',
       image_urls: []
     });
   }
-  if (/đổi\s*size|giặt\s*ủi|tự\s*giặt/i.test(t)) {
+  if (/thue\s*1\s*ngay|1\s*ngay.*re\s*hon/i.test(tNorm)) {
+    return JSON.stringify({
+      message: 'dạ giá thuê bên em tính theo gói tiêu chuẩn tối đa 3 ngày (lấy sớm 1 ngày, diễn 1 ngày, trả 1 ngày), nên thuê 1 ngày vẫn áp dụng giá gói tiêu chuẩn nha bạn',
+      image_urls: []
+    });
+  }
+  if (/doi\s*size|giat\s*ui|tu\s*giat/i.test(tNorm)) {
     return JSON.stringify({
       message: 'dạ bên em hỗ trợ đổi size miễn phí và miễn phí giặt ủi luôn ạ (khách mặc xong gửi lại đồ, không cần tự giặt đâu nha)',
       image_urls: []
     });
   }
-  if (/giao\s+qua|giao\s+hàng|phí\s+ship|ship\s+(?:quận|nội\s+thành|hcm|sài\s+gòn)|nội\s+thành/i.test(t)) {
+  if (/giao\s+qua|giao\s+hang|phi\s+ship|ship\s+(?:qua\s+)?(?:quan|noi\s+thanh|hcm|sai\s+gon)|grab|ahamove|noi\s+thanh|binh\s+thanh|tan\s+binh|thu\s+duc|go\s+vap|phu\s+nhuan|tan\s+phu|binh\s+tan/i.test(tNorm)) {
     return JSON.stringify({
       message: 'dạ trong nội thành tp.hcm shop có giao hỏa tốc bằng grab/ahamove theo phí app thực tế nha bạn, bạn nhắn địa chỉ & mẫu để bên em đặt giao ạ',
       image_urls: []
     });
   }
-  if (/vat|hóa đơn/i.test(t)) {
+  if (/vat|hoa\s+don/i.test(tNorm)) {
     return JSON.stringify({
       message: 'dạ xuất hóa đơn (VAT 5%) khách cho shop xin mã số thuế công ty và email nhận hóa đơn ạ. Shop gửi hóa đơn nháp trước, bạn xác nhận rồi kế toán ký gửi email cho khách nha.',
       image_urls: []
     });
   }
-  if (/thuê|cọc|thế chân|giấy tờ|bao nhiêu ngày/i.test(t)) {
+  if (/thue|coc|the\s+chan|giay\s+to|bao\s+nhieu\s+ngay/i.test(tNorm)) {
     return JSON.stringify({
       message: 'dạ bên em cho thuê tối đa 3 ngày tính theo ngày lấy ạ, đặt trước cọc 50% và khi lấy thanh toán phần còn lại kèm thế chân cccd/gplx hoặc tiền mặt nha',
       image_urls: []
@@ -1321,6 +1359,9 @@ const server = http.createServer(async (req, res) => {
   res.writeHead(404);
   res.end('Not found');
 });
+
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Sand Outfit Zalo x AI Simulator dang chay cuc bo tai: http://127.0.0.1:${PORT}`);

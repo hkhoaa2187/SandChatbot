@@ -811,6 +811,94 @@ try {
     const rUnaccAoDai = runPrefilter('ao dai do', 'unit-unaccented');
     assert.ok(rUnaccAoDai.detectedKeywords.types.includes('áo dài') && rUnaccAoDai.detectedKeywords.colors.includes('đỏ'));
     console.log('[PASS] 50. General Vietnamese diacritic compatibility & general audience routing');
+
+    // 51. Evening gown ("dạ hội" != "da"), tr/triệu currency parsing (500k - 1tr, dưới 1 triệu) & no "Mẫu Sand Outfit" blank shortName
+    const jDaHoiRange = await postChat('http-adv-51a', 'tầm 500k - 1tr có váy dạ hội không');
+    assert.equal(jDaHoiRange.debug.queryMode, 'RAG_TOP5');
+    assert.deepEqual(jDaHoiRange.debug.detectedKeywords.materials, []);
+    assert.equal(jDaHoiRange.debug.detectedKeywords.priceFilter.minP, 500);
+    assert.equal(jDaHoiRange.debug.detectedKeywords.priceFilter.maxP, 1000);
+    assert.ok(jDaHoiRange.replyText.includes('Váy Dạ Hội'), `Expected real Váy Dạ Hội gowns, got: ${jDaHoiRange.replyText}`);
+    const jDaHoiUnder = await postChat('http-adv-51b', 'váy dạ hội dưới 1 triệu');
+    assert.equal(jDaHoiUnder.debug.detectedKeywords.priceFilter.maxP, 1000);
+    assert.ok(!jDaHoiUnder.replyText.includes('1500k'), '1500k leaked above 1 triệu cap');
+    console.log('[PASS] 51. "váy dạ hội" != "da" & "500k - 1tr" / "1 triệu" budget filter');
+
+    // 52. Multi-word pick ("chọn mẫu 1", "lấy số 2") after pagination & friendly PICK_OUT_OF_RANGE on "mẫu 5"
+    await postChat('http-adv-52', 'bà ba đỏ dưới 70k');
+    const jOob = await postChat('http-adv-52', 'mẫu 5');
+    assert.equal(jOob.debug.fastPathType, 'PICK_OUT_OF_RANGE');
+    assert.ok(jOob.replyText.includes('1-4'));
+    await postChat('http-adv-52', 'xem thêm');
+    const jMultiPick = await postChat('http-adv-52', 'chọn mẫu 1');
+    assert.equal(jMultiPick.debug.fastPathType, 'PICK_TOPK');
+    console.log('[PASS] 52. Multi-word pick after pagination & PICK_OUT_OF_RANGE guard');
+
+    // 53. Unaccented policy queries & hotline / damage / 1-day rental / thank-you offline responses
+    const policyExpects = [
+      ['shop mo cua den may gio', '9h00'],
+      ['tu 9h den 20h shop co mo cua khong', '9h00'],
+      ['ship qua quan 7 gia bao nhieu', 'grab'],
+      ['can dat coc bao nhieu % va the chan giay to gi', '50%'],
+      ['co xuat hoa don do ko shop', 'vat'],
+      ['cho mình xin số điện thoại hotline shop với', '093 490 7714'],
+      ['shop có cho thuê 1 ngày không giá có rẻ hơn không', '3 ngày'],
+      ['lỡ làm rách hoặc dính bẩn đồ thì sao shop', 'giặt ủi'],
+      ['cảm ơn shop nhiều nha', 'không có chi']
+    ];
+    for (let i = 0; i < policyExpects.length; i++) {
+      const [qTxt, expectedSub] = policyExpects[i];
+      const jr = await postChat(`http-adv-53-${i}`, qTxt);
+      assert.equal(jr.status, 'replied', `Unexpected status for "${qTxt}": ${jr.status}`);
+      assert.equal(jr.debug.queryMode, 'POLICY_OR_CHAT', `Policy query leaked to catalog: "${qTxt}" -> ${jr.debug.queryMode}`);
+      assert.ok(jr.replyText.toLowerCase().includes(expectedSub), `Policy reply for "${qTxt}" missing "${expectedSub}": ${jr.replyText}`);
+    }
+    console.log('[PASS] 53. 9 unaccented/edge policy queries routed cleanly without product leakage');
+
+    // 54. Bi-directional provincial shipping, inner-city Grab shipping & tailoring < 10 sets policy
+    const jProvRev = await postChat('http-adv-54a', 'mình ở bình dương muốn thuê ship về được không');
+    assert.equal(jProvRev.status, 'silent_handoff');
+    assert.equal(jProvRev.debug.fastPathType, 'FORCE_HANDOFF');
+    const jGrabBinhThanh = await postChat('http-adv-54b', 'mình ở quận bình thạnh ship grab được không');
+    assert.equal(jGrabBinhThanh.debug.queryMode, 'POLICY_OR_CHAT');
+    assert.ok(jGrabBinhThanh.replyText.toLowerCase().includes('grab'));
+    const jTailor5 = await postChat('http-adv-54c', 'mình muốn đặt may 5 bộ bà ba');
+    assert.equal(jTailor5.status, 'replied');
+    assert.equal(jTailor5.debug.fastPathType, 'TAILORING_MIN_QTY');
+    assert.ok(jTailor5.replyText.includes('10 bộ'));
+    console.log('[PASS] 54. Bi-directional provincial ship, HCM Grab ship & tailoring < 10 policy');
+
+    // 55. Accented stopwords + 2-word exact phrase boost & couple / beach slang
+    const jThanTai = await postChat('http-adv-55a', 'có đồ thần tài không shop');
+    assert.equal(jThanTai.debug.queryMode, 'RAG_TOP5');
+    assert.ok(jThanTai.replyText.includes('Thần Tài') && !jThanTai.replyText.includes('Aladdin'), `Thần Tài polluted: ${jThanTai.replyText}`);
+    const jCoTam = await postChat('http-adv-55b', 'đồ cô tấm có không shop');
+    assert.equal(jCoTam.debug.queryMode, 'SPECIFIC_EXACT');
+    assert.ok(jCoTam.replyText.includes('Cô Tấm'));
+    const jBeach = await postChat('http-adv-55c', 'thuê đồ đi biển mặc gì đẹp');
+    assert.ok(jBeach.debug.queryMode === 'GENERAL_CATEGORY' || jBeach.debug.queryMode === 'RAG_TOP5', `Unexpected beach queryMode: ${jBeach.debug.queryMode}`);
+    assert.ok(/maxi|hawai/i.test(jBeach.replyText), `Beach query missed Maxi/Hawaii: ${jBeach.replyText}`);
+    assert.ok(!jBeach.replyText.includes('3 ngày'), `Beach query fell back to 3-day rental policy: ${jBeach.replyText}`);
+    const jCouple = await postChat('http-adv-55d', 'shop có đồ đôi cho nam nữ không');
+    assert.equal(jCouple.debug.queryMode, 'GENERAL_CATEGORY');
+    assert.ok(jCouple.replyText.includes('cap-doi'), `Expected couple collection URL, got: ${jCouple.replyText}`);
+    console.log('[PASS] 55. Thần Tài / Cô Tấm exact phrase boost, beach -> Maxi/Hawaii & đồ đôi -> cặp đôi');
+
+    // 56. Specific-over-generic type hierarchy & honest NO_EXACT_MATCH
+    const jPrincess = await postChat('http-adv-56a', 'tìm váy công chúa cho bé gái 6 tuổi');
+    assert.equal(jPrincess.debug.queryMode, 'RAG_TOP5');
+    assert.ok(!jPrincess.replyText.includes('Cậu Bé'), `Off-topic Cậu Bé leaked into công chúa: ${jPrincess.replyText}`);
+    const jNoMatch = await postChat('http-adv-56b', 'áo dài màu tím dưới 40k');
+    assert.equal(jNoMatch.debug.queryMode, 'NO_EXACT_MATCH');
+    assert.ok(!jNoMatch.replyText.includes('rất nhiều mẫu'), `Misleading "rất nhiều mẫu" on 0-match: ${jNoMatch.replyText}`);
+    console.log('[PASS] 56. Specific-over-generic hierarchy & honest NO_EXACT_MATCH');
+
+    // 57. shortName() & makeShortName() never return "Mẫu Sand Outfit" on "OUTFIT PHỐI SẴN - (...)" items
+    const jVest57 = await postChat('http-adv-57a', 'có vest nam màu đen không');
+    assert.ok(!jVest57.replyText.includes('- (HAV') && !jVest57.replyText.includes('Mẫu Sand Outfit'), `Malformed shortName in vest: ${jVest57.replyText}`);
+    const jAoDaiHs57 = await postChat('http-adv-57b', 'áo dài trắng tinh cho học sinh cấp 3');
+    assert.ok(!jAoDaiHs57.replyText.includes('Mẫu Sand Outfit'), `Malformed shortName in school áo dài: ${jAoDaiHs57.replyText}`);
+    console.log('[PASS] 57. shortName / makeShortName cleanly handles OUTFIT PHỐI SẴN - (...)');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

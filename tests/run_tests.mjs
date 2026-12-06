@@ -6,6 +6,8 @@ import { spawn } from 'node:child_process';
 import {
   compactProduct,
   appendMessage,
+  appendMessageTurn,
+  repairChronologicalTurns,
   getRecentMessages,
   upsertConversationState,
   getConversationState,
@@ -683,6 +685,57 @@ try {
     assert.equal(jHdrInfo.memory.backend, 'Supabase + SQLite Cache');
     assert.ok(!JSON.stringify(jHdrInfo).includes('dummy_test_token'));
     console.log('[PASS] 41. /api/conversations, /api/messages & browser-header Supabase status check');
+
+    // 42. "shop có trang phục trẻ em không ạ" -> GENERAL_CATEGORY (trang-phuc-tre-em, NOT cổ trang!)
+    const jKidsGen = await postChat('http-kids-gen', 'shop có trang phục trẻ em không ạ');
+    assert.equal(jKidsGen.status, 'replied');
+    assert.equal(jKidsGen.debug.queryMode, 'GENERAL_CATEGORY');
+    assert.ok(jKidsGen.replyText.includes('trang-phuc-tre-em'), `Expected kids collection link, got: ${jKidsGen.replyText}`);
+    const jKidsBaBa = await postChat('http-kids-bb', 'có bà ba trẻ em không');
+    assert.equal(jKidsBaBa.debug.queryMode, 'RAG_TOP5');
+    console.log('[PASS] 42. "shop có trang phục trẻ em không ạ" -> GENERAL_CATEGORY (!cổ trang)');
+
+    // 43. "múa hào khí việt nam mặc gì cho đẹp" -> patriotic occasion overrides bare "múa"
+    const rHaoKhi = runPrefilter('múa hào khí việt nam mặc gì cho đẹp', 't-haokhi');
+    assert.equal(rHaoKhi.queryMode, 'RAG_TOP5');
+    assert.ok(rHaoKhi.detectedKeywords.types.includes('âu lạc') || rHaoKhi.detectedKeywords.types.includes('cờ đỏ sao vàng'));
+    console.log(`[PASS] 43. "múa hào khí việt nam" -> thematic patriotic types: ${JSON.stringify(rHaoKhi.detectedKeywords.types)}`);
+
+    // 44. "so sánh mẫu 1 và 2" with <2 items -> COMPARE_NO_LIST; OUTFIT PHOI SAN set quote 490k
+    await postChat('http-cmp-nolist', 'https://sandoutfit.com/products/nhan-ban-tu-nhan-ban-tu-nhan-ban-tu-nhan-ban-tu-outfit-phoi-san-1');
+    const jCmpNo = await postChat('http-cmp-nolist', 'so sánh mẫu 1 và 2');
+    assert.equal(jCmpNo.debug.fastPathType, 'COMPARE_NO_LIST');
+    assert.equal(jCmpNo.imageUrls.length, 0);
+    const jSetCalc = await postChat('http-cmp-nolist', 'thuê 5 bộ hết bao nhiêu tiền trong 5 ngày');
+    assert.equal(jSetCalc.debug.fastPathType, 'PRICE_QUOTE_CALCULATOR');
+    assert.ok(jSetCalc.replyText.includes('490k'), `Expected full set 490k quote, got: ${jSetCalc.replyText}`);
+    console.log('[PASS] 44. COMPARE_NO_LIST (<2 items) & full-set 490k PRICE_QUOTE_CALCULATOR');
+
+    // 45. Top 4 zero duplicate short names & clean shortName without dangling "("
+    const jRedBaBa = await postChat('http-dedup', 'có bà ba đỏ không');
+    const lines45 = jRedBaBa.replyText.split('\n').filter((l) => /^[1-4]\.\s/.test(l));
+    assert.equal(lines45.length, 4);
+    assert.equal(new Set(lines45).size, 4, `Duplicate lines in Top 4: ${lines45.join(' | ')}`);
+    const jGun = await postChat('http-gun', 'shop có súng giả không');
+    assert.ok(!jGun.replyText.includes('( 80cm'), `Dangling parenthesis in Top 4: ${jGun.replyText}`);
+    assert.ok(!jGun.replyText.includes('Thú 2 Sừng'), 'Off-topic Thú 2 Sừng leaked into súng giả');
+    console.log('[PASS] 45. Zero duplicate Top 4 names & no unclosed parenthesis');
+
+    // 46. appendMessageTurn sequential order & repairChronologicalTurns for historical swapped rows
+    const turnTid = 'unit-turn-order';
+    clearMemory(turnTid);
+    appendMessageTurn(turnTid, 'khách hỏi mẫu', 'bot trả lời mẫu');
+    const recTurn = await getRecentMessages(turnTid, 10);
+    assert.equal(recTurn[0].role, 'user');
+    assert.equal(recTurn[1].role, 'model');
+    const repaired = repairChronologicalTurns([
+      { id: 17, role: 'model', text: 'bot trước', createdAt: '2026-12-06T07:14:09.966Z' },
+      { id: 18, role: 'user', text: 'khách sau', createdAt: '2026-12-06T07:14:09.984Z' }
+    ]);
+    assert.equal(repaired[0].role, 'user');
+    assert.equal(repaired[1].role, 'model');
+    clearMemory(turnTid);
+    console.log('[PASS] 46. appendMessageTurn & historical out-of-order turn repair');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

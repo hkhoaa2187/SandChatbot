@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
   appendMessage,
+  appendMessageTurn,
   getRecentMessages,
   upsertConversationState,
   getConversationState,
@@ -108,12 +109,13 @@ function makeShortName(rawName, maxLen = 40) {
     const cut = s.slice(0, maxLen).replace(/\s+\S*$/, '').trim();
     s = cut || s.slice(0, maxLen);
   }
-  return s;
+  s = s.replace(/\s*\([^)]*$/, '').replace(/\s*[-–,/]\s*$/, '').trim();
+  return s || 'Mẫu Sand Outfit';
 }
 
 function makeShortPrice(p) {
   if (p && typeof p.p === 'number' && p.p > 0) {
-    if (p.p_max && p.p_max > p.p && p.p_max <= p.p * 8) return `${p.p}k (set ${p.p_max}k)`;
+    if (p.p_max && p.p_max > p.p && (p.p_max <= p.p * 15 || String(p.g || '').includes('|'))) return `${p.p}k (set ${p.p_max}k)`;
     return `${p.p}k`;
   }
   if (p && typeof p.buy === 'number' && p.buy > 0) {
@@ -931,10 +933,12 @@ async function handleTurn(payload) {
   const reply = parsedOut[0].json;
   const replyImgs = reply.image_urls || [];
 
-  // Save persistent user + model turns & active conversation context into SQLite / Supabase
-  appendMessage(threadId, 'user', chatInputForFlow, { supabase: supabaseCfg });
-  appendMessage(threadId, 'model', reply.replyText, {
-    imageUrls: replyImgs,
+  // Save persistent user + model turns in deterministic order & active conversation context into SQLite / Supabase
+  const storedUserText = hasUserImage
+    ? (rawUserText ? `${rawUserText}\n📷 [Ảnh khách gửi]` : '📷 [Ảnh khách gửi]')
+    : (rawUserText || chatInputForFlow);
+  appendMessageTurn(threadId, storedUserText, reply.replyText, {
+    modelImages: replyImgs,
     meta: { queryMode: preJson.queryMode, fastPathType: preJson.fastPathType || null },
     supabase: supabaseCfg
   });

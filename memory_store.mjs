@@ -194,6 +194,28 @@ export function appendMessage(threadId, role, content, { imageUrls = [], meta = 
   }
 }
 
+export function appendMessageTurn(threadId, userText, modelText, { userImages = [], modelImages = [], meta = {}, supabase } = {}) {
+  if (!threadId) return;
+  const rowsToPost = [];
+  const baseTs = Date.now();
+  try {
+    const stmt = getDb().prepare('INSERT INTO messages (thread_id, role, content, image_urls, meta, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+    if (userText) {
+      stmt.run(threadId, 'user', String(userText), JSON.stringify(userImages || []), '{}', baseTs);
+      rowsToPost.push({ thread_id: threadId, role: 'user', content: String(userText), image_urls: userImages || [], meta: {} });
+    }
+    if (modelText) {
+      stmt.run(threadId, 'model', String(modelText), JSON.stringify(modelImages || []), JSON.stringify(meta || {}), baseTs + 1);
+      rowsToPost.push({ thread_id: threadId, role: 'model', content: String(modelText), image_urls: modelImages || [], meta: meta || {} });
+    }
+  } catch {}
+
+  const creds = cleanSupabaseCreds(supabase);
+  if (creds && rowsToPost.length > 0) {
+    sbRequest(creds, 'POST', 'sand_messages', rowsToPost, {}, { trackStats: true }).catch(() => {});
+  }
+}
+
 export async function getRecentMessages(threadId, limit = 12, { supabase } = {}) {
   if (!threadId) return [];
   const creds = cleanSupabaseCreds(supabase);
@@ -546,6 +568,24 @@ export async function listConversationsAsync(limit = 30, { supabase } = {}) {
   }
 }
 
+export function repairChronologicalTurns(items) {
+  const out = Array.isArray(items) ? [...items] : [];
+  for (let i = 0; i < out.length - 1; i++) {
+    const a = out[i];
+    const b = out[i + 1];
+    if (a?.role === 'model' && b?.role === 'user' && (i === 0 || out[i - 1]?.role !== 'user')) {
+      const ta = a.createdAt ? new Date(a.createdAt).getTime() : NaN;
+      const tb = b.createdAt ? new Date(b.createdAt).getTime() : NaN;
+      if (Number.isFinite(ta) && Number.isFinite(tb) && Math.abs(tb - ta) <= 300) {
+        out[i] = b;
+        out[i + 1] = a;
+        i += 1;
+      }
+    }
+  }
+  return out;
+}
+
 export async function listMessagesAsync(threadId, limit = 60, { supabase } = {}) {
   if (!threadId) return [];
   const creds = cleanSupabaseCreds(supabase);
@@ -557,7 +597,7 @@ export async function listMessagesAsync(threadId, limit = 60, { supabase } = {})
         `sand_messages?thread_id=eq.${encodeURIComponent(threadId)}&order=id.desc&limit=${limit}`
       );
       if (Array.isArray(rows)) {
-        return rows.reverse().map((r) => ({
+        const mapped = rows.reverse().map((r) => ({
           id: r.id,
           role: r.role,
           text: r.content || '',
@@ -565,6 +605,7 @@ export async function listMessagesAsync(threadId, limit = 60, { supabase } = {})
           meta: r.meta || {},
           createdAt: r.created_at || null
         }));
+        return repairChronologicalTurns(mapped);
       }
     } catch {}
   }
@@ -574,7 +615,7 @@ export async function listMessagesAsync(threadId, limit = 60, { supabase } = {})
     const rows = getDb()
       .prepare('SELECT id, role, content, image_urls, meta, created_at FROM messages WHERE thread_id = ? ORDER BY id DESC LIMIT ?')
       .all(threadId, limit);
-    return rows.reverse().map((r) => ({
+    const mapped = rows.reverse().map((r) => ({
       id: r.id,
       role: r.role,
       text: r.content || '',
@@ -582,6 +623,7 @@ export async function listMessagesAsync(threadId, limit = 60, { supabase } = {})
       meta: parseSafe(r.meta, {}),
       createdAt: r.created_at ? new Date(r.created_at).toISOString() : null
     }));
+    return repairChronologicalTurns(mapped);
   } catch {
     return [];
   }

@@ -25,8 +25,8 @@
     .sb-title { font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; }
     .lock-pill { font-size: 10.5px; background: rgba(255,255,255,.2); padding: 3px 8px; border-radius: 999px; font-weight: 600; }
     .sb-sub { font-size: 11.5px; opacity: .9; margin-top: 4px; }
-    .sb-section-hd { padding: 10px 14px 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
-    .sb-add-btn { border: none; background: #eff6ff; color: var(--zalo-blue); font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+    .sb-section-hd { padding: 10px 12px 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .sb-add-btn { border: none; background: #eff6ff; color: var(--zalo-blue); font-size: 10.5px; font-weight: 600; padding: 3px 7px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
     .sb-add-btn:hover { background: #dbeafe; }
 
     .conv-list { overflow-y: auto; padding: 0 8px; max-height: 44%; }
@@ -489,10 +489,12 @@
         div.className = 'conv-item' + (activeId === s.id ? ' active' : '');
         div.onclick = () => switchChat(s.id);
         const remoteTag = s.isRemote ? ' <span style="font-size:10px;color:#0284c7;font-weight:700;">☁️</span>' : '';
+        const needsIdHint = s.isRemote && /^(?:khách test|khách zalo|khách)$/i.test(String(s.name || '').trim()) && s.id !== s.name;
+        const idHint = needsIdHint ? ` <span style="font-size:10px;color:#64748b;font-weight:400;">(${escHtml(String(s.id).slice(0, 12))})</span>` : '';
         div.innerHTML = `
           <div class="avatar">${escHtml((s.name || 'K').slice(-1))}<span class="dot ${s.muted ? 'muted' : ''}"></span></div>
           <div class="conv-meta">
-            <div class="conv-name"><span>${escHtml(s.name || s.id)}${remoteTag}</span></div>
+            <div class="conv-name"><span>${escHtml(s.name || s.id)}${idHint}${remoteTag}</span></div>
             <div class="conv-prev">${escHtml((last?.text || (s.isRemote ? 'Bấm để tải tin nhắn từ Supabase' : '')).replace(/\n/g, ' ').slice(0, 42))}</div>
           </div>`;
         wrap.appendChild(div);
@@ -939,6 +941,10 @@
       return Number.isNaN(d.getTime()) ? nowStr() : d.toTimeString().slice(0, 5);
     }
 
+    function cleanDisplayText(raw) {
+      return String(raw || '').replace(/\n?\[Khách gửi ảnh[^\]]*\]/gi, '\n📷 [Ảnh khách gửi]').trim();
+    }
+
     async function loadRemoteMessages(threadId) {
       const s = sessions.find((x) => x.id === threadId);
       if (!s) return;
@@ -950,7 +956,7 @@
         s.messages = rows.length
           ? rows.map((m) => ({
               role: m.role === 'user' ? 'user' : m.role === 'model' ? 'bot' : 'sys',
-              text: m.role === 'system' && m.text === 'SILENT_HANDOFF' ? '🔇 Bot IM LẶNG hoàn toàn với khách (SILENT_HANDOFF) & đã chuyển sang Nhóm Nhân Viên.' : m.text,
+              text: m.role === 'system' && m.text === 'SILENT_HANDOFF' ? '🔇 Bot IM LẶNG hoàn toàn với khách (SILENT_HANDOFF) & đã chuyển sang Nhóm Nhân Viên.' : cleanDisplayText(m.text),
               images: Array.isArray(m.images) ? m.images : [],
               time: fmtIsoTime(m.createdAt)
             }))

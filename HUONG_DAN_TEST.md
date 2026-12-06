@@ -9,7 +9,7 @@
 - **Windows:** Nhấp đúp [start_test.bat](./start_test.bat).
 - **macOS / Linux:** Chạy `chmod +x start_test.sh && ./start_test.sh` (hoặc `node --no-warnings test_local.mjs`).
 - Mở trình duyệt tới `http://127.0.0.1:3456`.
-- Muốn chạy bộ test tự động toàn hệ thống: `node --no-warnings tests/run_tests.mjs`.
+- Muốn chạy bộ test tự động toàn hệ thống: `node --no-warnings tests/run_tests.mjs` (33 kịch bản).
 
 ---
 
@@ -33,4 +33,4 @@
   - Ảnh trang phục thật → tự khớp 1-1 mẫu + giá chính xác (kể cả ở chế độ `Offline RAG`).
   - **Ảnh không phải trang phục (ảnh chụp chat Zalo, meme, giấy tờ)** → bot chặn lại nhắc gửi ảnh mẫu đồ thay vì trả bừa sản phẩm.
 - **Smart Intake + Bàn giao nhân viên:** Nhắn *"mẫu này còn đồ không shop"* → bot hỏi gọn ngày lấy + số lượng + size → trả lời xong mới tự im lặng & bắn phiếu tóm tắt sang **🔔 Nhóm Nhân Viên**.
-- **Nhân viên nhắn tay / Echo Guard / Xuất báo cáo QA:** Mở **🛠️ Bảng NV & Debug** ở góc phải để test Auto-Mute, chống Echo, xem thống kê real-time và bấm **📥 Xuất báo cáo QA (.json)** khi cần gửi log kiểm thử.
+- **Nhân viên nhắn tay / Echo Guard / Quản lý Phiếu Handoff & Xuất báo cáo QA:** Mở **🛠️ Bảng NV & Debug** ở góc phải để test Auto-Mute, chống Echo, theo dõi trạng thái đồng bộ Supabase, cập nhật trạng thái phiếu chốt đơn (`Đang xử lý` / `Đã chốt`) và bấm **📥 Xuất báo cáo QA (.json)** khi cần gửi log kiểm thử.

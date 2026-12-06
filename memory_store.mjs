@@ -7,6 +7,46 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DB_PATH = path.join(__dirname, 'sandoutfit_memory.db');
 
 let db = null;
+const sbStats = {
+  syncedWrites: 0,
+  failedWrites: 0,
+  lastError: '',
+  lastErrorAt: null,
+  lastSuccessAt: null
+};
+
+export function compactProduct(p) {
+  if (!p || typeof p !== 'object') return null;
+  return {
+    id: p.id || '',
+    sku: p.sku || '',
+    n: p.n || '',
+    sn: p.sn || '',
+    p: p.p ?? null,
+    p_max: p.p_max ?? null,
+    buy: p.buy ?? null,
+    gp: p.gp || '',
+    m: p.m || '',
+    c: p.c || '',
+    full_url: p.full_url || '',
+    full_img: p.full_img || '',
+    imgs: Array.isArray(p.imgs) ? p.imgs.slice(0, 2) : [],
+    avail: p.avail !== false
+  };
+}
+
+export function parseIntakeHints(rawText = '') {
+  const norm = String(rawText || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const dateM = norm.match(/(?:(?:ngay|mung)\s*)?\d{1,2}\s*[\/\-]\s*\d{1,2}(?:\s*[\/\-]\s*\d{2,4})?|ngay\s*\d+|mung\s*\d+|thu\s*[2-7]|chu\s*nhat|cuoi\s*tuan|hom\s*nay|ngay\s*mai|ngay\s*mot/i);
+  const qtyM = norm.match(/(\d+\s*(?:bo|cai|chiec|set|cap|do|nguoi))/i);
+  const sizeM = norm.match(/(?:size\s*[a-z0-9]+|\b1m\d{1,2}\b|\b\d{2,3}\s*kg\b)/i);
+  return {
+    intakeDate: dateM ? dateM[0].trim() : '',
+    intakeQty: qtyM ? qtyM[1].trim() : '',
+    intakeSize: sizeM ? sizeM[0].trim() : ''
+  };
+}
+
 function getDb() {
   if (db) return db;
   db = new DatabaseSync(DB_PATH);
@@ -42,9 +82,29 @@ function getDb() {
       sample_summary TEXT DEFAULT '',
       customer_request TEXT NOT NULL,
       status TEXT DEFAULT 'open',
+      intake_date TEXT DEFAULT '',
+      intake_qty TEXT DEFAULT '',
+      intake_size TEXT DEFAULT '',
+      staff_note TEXT DEFAULT '',
+      resolved_by TEXT DEFAULT '',
+      updated_at INTEGER DEFAULT NULL,
+      resolved_at INTEGER DEFAULT NULL,
       created_at INTEGER NOT NULL
     );
   `);
+  // Safe SQLite migration for pre-existing DB files
+  const alterCols = [
+    "ALTER TABLE handoffs ADD COLUMN intake_date TEXT DEFAULT ''",
+    "ALTER TABLE handoffs ADD COLUMN intake_qty TEXT DEFAULT ''",
+    "ALTER TABLE handoffs ADD COLUMN intake_size TEXT DEFAULT ''",
+    "ALTER TABLE handoffs ADD COLUMN staff_note TEXT DEFAULT ''",
+    "ALTER TABLE handoffs ADD COLUMN resolved_by TEXT DEFAULT ''",
+    "ALTER TABLE handoffs ADD COLUMN updated_at INTEGER DEFAULT NULL",
+    "ALTER TABLE handoffs ADD COLUMN resolved_at INTEGER DEFAULT NULL"
+  ];
+  for (const sql of alterCols) {
+    try { db.exec(sql); } catch {}
+  }
   return db;
 }
 
@@ -54,25 +114,53 @@ function cleanSupabaseCreds(cfg = {}) {
   return url && key ? { url, key } : null;
 }
 
-async function sbRequest(creds, method, tablePath, body = null, extraHeaders = {}) {
+function decodeJwtRole(token = '') {
+  try {
+    const parts = String(token).split('.');
+    if (parts.length !== 3) return '';
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    const payload = JSON.parse(Buffer.from(pad, 'base64').toString('utf8'));
+    return String(payload.role || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+async function sbRequest(creds, method, tablePath, body = null, extraHeaders = {}, { trackStats = false } = {}) {
   const headers = {
     apikey: creds.key,
     Authorization: `Bearer ${creds.key}`,
     'Content-Type': 'application/json',
     ...extraHeaders
   };
-  const resp = await fetch(`${creds.url}/rest/v1/${tablePath}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(3500)
-  });
-  if (!resp.ok) {
-    const txt = await resp.text().catch(() => '');
-    throw new Error(`Supabase HTTP ${resp.status}: ${txt.slice(0, 120)}`);
+  try {
+    const resp = await fetch(`${creds.url}/rest/v1/${tablePath}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(3500)
+    });
+    if (!resp.ok) {
+      const txt = await resp.text().catch(() => '');
+      const err = new Error(`Supabase HTTP ${resp.status}: ${txt.slice(0, 140)}`);
+      err.status = resp.status;
+      throw err;
+    }
+    if (trackStats) {
+      sbStats.syncedWrites += 1;
+      sbStats.lastSuccessAt = new Date().toISOString();
+    }
+    const text = await resp.text();
+    return text ? JSON.parse(text) : null;
+  } catch (err) {
+    if (trackStats) {
+      sbStats.failedWrites += 1;
+      sbStats.lastError = err.message;
+      sbStats.lastErrorAt = new Date().toISOString();
+    }
+    throw err;
   }
-  const text = await resp.text();
-  return text ? JSON.parse(text) : null;
 }
 
 export function appendMessage(threadId, role, content, { imageUrls = [], meta = {}, supabase } = {}) {
@@ -92,7 +180,7 @@ export function appendMessage(threadId, role, content, { imageUrls = [], meta = 
       content: String(content),
       image_urls: imageUrls || [],
       meta: meta || {}
-    }).catch(() => {});
+    }, {}, { trackStats: true }).catch(() => {});
   }
 }
 
@@ -104,7 +192,7 @@ export async function getRecentMessages(threadId, limit = 12, { supabase } = {})
       const rows = await sbRequest(
         creds,
         'GET',
-        `sand_messages?thread_id=eq.${encodeURIComponent(threadId)}&order=created_at.desc&limit=${limit}`
+        `sand_messages?thread_id=eq.${encodeURIComponent(threadId)}&role=in.(user,model)&order=id.desc&limit=${limit}`
       );
       if (Array.isArray(rows) && rows.length > 0) {
         return rows.reverse().map((r) => ({ role: r.role === 'model' ? 'model' : 'user', text: r.content }));
@@ -114,7 +202,7 @@ export async function getRecentMessages(threadId, limit = 12, { supabase } = {})
 
   try {
     const rows = getDb()
-      .prepare('SELECT role, content FROM messages WHERE thread_id = ? ORDER BY id DESC LIMIT ?')
+      .prepare("SELECT role, content FROM messages WHERE thread_id = ? AND role IN ('user', 'model') ORDER BY id DESC LIMIT ?")
       .all(threadId, limit);
     return rows.reverse().map((r) => ({ role: r.role === 'model' ? 'model' : 'user', text: r.content }));
   } catch {
@@ -125,20 +213,37 @@ export async function getRecentMessages(threadId, limit = 12, { supabase } = {})
 export function upsertConversationState(threadId, data = {}, { supabase } = {}) {
   if (!threadId) return;
   const now = Date.now();
+  const parseSafe = (s, def) => { try { return s ? JSON.parse(s) : def; } catch { return def; } };
+  let mergedObj = null;
+
   try {
     const existing = getDb()
       .prepare('SELECT * FROM conversations WHERE thread_id = ?')
       .get(threadId);
-    const merged = {
-      sender_name: data.senderName ?? existing?.sender_name ?? '',
-      active_sku: data.activeSku ?? existing?.active_sku ?? '',
-      active_product: data.activeProduct !== undefined ? JSON.stringify(data.activeProduct) : (existing?.active_product ?? null),
-      last_results: data.lastResults !== undefined ? JSON.stringify(data.lastResults) : (existing?.last_results ?? '[]'),
-      page_offset: data.pageOffset !== undefined ? Number(data.pageOffset) : (existing?.page_offset ?? 0),
-      query_context: data.queryContext !== undefined ? JSON.stringify(data.queryContext) : (existing?.query_context ?? '{}'),
-      pending_handoff: data.pendingHandoff !== undefined ? JSON.stringify(data.pendingHandoff) : (existing?.pending_handoff ?? null),
-      muted_info: data.mutedInfo !== undefined ? JSON.stringify(data.mutedInfo) : (existing?.muted_info ?? null)
+    const existingActive = parseSafe(existing?.active_product, null);
+    const existingResults = parseSafe(existing?.last_results, []);
+    const existingContext = parseSafe(existing?.query_context, {});
+    const existingPending = parseSafe(existing?.pending_handoff, null);
+    const existingMuted = parseSafe(existing?.muted_info, null);
+
+    const activeProd = data.activeProduct !== undefined
+      ? compactProduct(data.activeProduct)
+      : existingActive;
+    const lastResults = data.lastResults !== undefined
+      ? (Array.isArray(data.lastResults) ? data.lastResults.slice(0, 24).map(compactProduct).filter(Boolean) : [])
+      : existingResults;
+
+    mergedObj = {
+      senderName: data.senderName ?? existing?.sender_name ?? '',
+      activeSku: data.activeSku ?? activeProd?.sku ?? existing?.active_sku ?? '',
+      activeProduct: activeProd,
+      lastResults,
+      pageOffset: data.pageOffset !== undefined ? Number(data.pageOffset) : (existing?.page_offset ?? 0),
+      queryContext: data.queryContext !== undefined ? (data.queryContext || {}) : existingContext,
+      pendingHandoff: data.pendingHandoff !== undefined ? data.pendingHandoff : existingPending,
+      mutedInfo: data.mutedInfo !== undefined ? data.mutedInfo : existingMuted
     };
+
     getDb().prepare(`
       INSERT INTO conversations (thread_id, sender_name, active_sku, active_product, last_results, page_offset, query_context, pending_handoff, muted_info, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -154,32 +259,42 @@ export function upsertConversationState(threadId, data = {}, { supabase } = {}) 
         updated_at = excluded.updated_at
     `).run(
       threadId,
-      merged.sender_name,
-      merged.active_sku,
-      merged.active_product,
-      merged.last_results,
-      merged.page_offset,
-      merged.query_context,
-      merged.pending_handoff,
-      merged.muted_info,
+      mergedObj.senderName,
+      mergedObj.activeSku,
+      JSON.stringify(mergedObj.activeProduct),
+      JSON.stringify(mergedObj.lastResults),
+      mergedObj.pageOffset,
+      JSON.stringify(mergedObj.queryContext),
+      JSON.stringify(mergedObj.pendingHandoff),
+      JSON.stringify(mergedObj.mutedInfo),
       now
     );
   } catch {}
 
   const creds = cleanSupabaseCreds(supabase);
   if (creds) {
+    const payload = mergedObj || {
+      senderName: data.senderName || '',
+      activeSku: data.activeSku || '',
+      activeProduct: compactProduct(data.activeProduct),
+      lastResults: Array.isArray(data.lastResults) ? data.lastResults.slice(0, 24).map(compactProduct).filter(Boolean) : [],
+      pageOffset: data.pageOffset || 0,
+      queryContext: data.queryContext || {},
+      pendingHandoff: data.pendingHandoff || null,
+      mutedInfo: data.mutedInfo || null
+    };
     sbRequest(creds, 'POST', 'sand_conversations?on_conflict=thread_id', {
       thread_id: threadId,
-      sender_name: data.senderName || '',
-      active_sku: data.activeSku || '',
-      active_product: data.activeProduct || null,
-      last_results: data.lastResults || [],
-      page_offset: data.pageOffset || 0,
-      query_context: data.queryContext || {},
-      pending_handoff: data.pendingHandoff || null,
-      muted_info: data.mutedInfo || null,
+      sender_name: payload.senderName,
+      active_sku: payload.activeSku,
+      active_product: payload.activeProduct,
+      last_results: payload.lastResults,
+      page_offset: payload.pageOffset,
+      query_context: payload.queryContext,
+      pending_handoff: payload.pendingHandoff,
+      muted_info: payload.mutedInfo,
       updated_at: new Date(now).toISOString()
-    }, { Prefer: 'resolution=merge-duplicates' }).catch(() => {});
+    }, { Prefer: 'resolution=merge-duplicates' }, { trackStats: true }).catch(() => {});
   }
 }
 
@@ -198,82 +313,271 @@ export function getConversationState(threadId) {
       pageOffset: row.page_offset || 0,
       queryContext: parse(row.query_context, {}),
       pendingHandoff: parse(row.pending_handoff, null),
-      mutedInfo: parse(row.muted_info, null)
+      mutedInfo: parse(row.muted_info, null),
+      updatedAt: row.updated_at || 0
     };
   } catch {
     return null;
   }
 }
 
-export function recordHandoff(threadId, { senderName = '', activeSku = '', sampleSummary = '', customerRequest = '', supabase } = {}) {
-  if (!threadId) return;
-  const now = Date.now();
+export async function getConversationStateAsync(threadId, { supabase } = {}) {
+  const localState = getConversationState(threadId);
+  if (localState && (localState.activeProduct || (localState.lastResults && localState.lastResults.length > 0))) {
+    return localState;
+  }
+  const creds = cleanSupabaseCreds(supabase);
+  if (!creds || !threadId) return localState;
+
   try {
-    getDb()
-      .prepare('INSERT INTO handoffs (thread_id, sender_name, active_sku, sample_summary, customer_request, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(threadId, senderName, activeSku, sampleSummary, customerRequest, 'open', now);
+    const rows = await sbRequest(
+      creds,
+      'GET',
+      `sand_conversations?thread_id=eq.${encodeURIComponent(threadId)}&limit=1`
+    );
+    const remote = Array.isArray(rows) ? rows[0] : null;
+    if (!remote) return localState;
+
+    const hydrated = {
+      threadId: remote.thread_id,
+      senderName: remote.sender_name || '',
+      activeSku: remote.active_sku || '',
+      activeProduct: remote.active_product || null,
+      lastResults: Array.isArray(remote.last_results) ? remote.last_results : [],
+      pageOffset: Number(remote.page_offset || 0),
+      queryContext: remote.query_context || {},
+      pendingHandoff: remote.pending_handoff || null,
+      mutedInfo: remote.muted_info || null
+    };
+    // Warm local SQLite cache without echoing back to Supabase
+    upsertConversationState(threadId, hydrated, { supabase: { supabaseUrl: '', supabaseKey: '' } });
+    return hydrated;
+  } catch {
+    return localState;
+  }
+}
+
+export function recordHandoff(threadId, { senderName = '', activeSku = '', sampleSummary = '', customerRequest = '', supabase } = {}) {
+  if (!threadId) return null;
+  const now = Date.now();
+  const hints = parseIntakeHints(customerRequest);
+  let insertedId = null;
+  try {
+    const res = getDb()
+      .prepare('INSERT INTO handoffs (thread_id, sender_name, active_sku, sample_summary, customer_request, status, intake_date, intake_qty, intake_size, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(threadId, senderName, activeSku, sampleSummary, customerRequest, 'open', hints.intakeDate, hints.intakeQty, hints.intakeSize, now, now);
+    insertedId = Number(res.lastInsertRowid || 0) || null;
   } catch {}
 
   const creds = cleanSupabaseCreds(supabase);
   if (creds) {
-    sbRequest(creds, 'POST', 'sand_handoffs', {
+    const baseBody = {
       thread_id: threadId,
       sender_name: senderName,
       active_sku: activeSku,
       sample_summary: sampleSummary,
       customer_request: customerRequest,
       status: 'open'
-    }).catch(() => {});
+    };
+    const fullBody = {
+      ...baseBody,
+      intake_date: hints.intakeDate,
+      intake_qty: hints.intakeQty,
+      intake_size: hints.intakeSize
+    };
+    sbRequest(creds, 'POST', 'sand_handoffs', fullBody, {}, { trackStats: true }).catch((err) => {
+      if (err?.status === 400) {
+        return sbRequest(creds, 'POST', 'sand_handoffs', baseBody, {}, { trackStats: true }).catch(() => {});
+      }
+    });
   }
+  return insertedId;
 }
 
 export function listHandoffs(limit = 20) {
   try {
     return getDb()
-      .prepare('SELECT id, thread_id AS threadId, sender_name AS senderName, active_sku AS activeSku, sample_summary AS sampleSummary, customer_request AS text, status, created_at AS ts FROM handoffs ORDER BY id DESC LIMIT ?')
+      .prepare('SELECT id, thread_id AS threadId, sender_name AS senderName, active_sku AS activeSku, sample_summary AS sampleSummary, customer_request AS text, status, intake_date AS intakeDate, intake_qty AS intakeQty, intake_size AS intakeSize, staff_note AS staffNote, resolved_by AS resolvedBy, updated_at AS updatedAt, resolved_at AS resolvedAt, created_at AS ts FROM handoffs ORDER BY id DESC LIMIT ?')
       .all(limit);
   } catch {
     return [];
   }
 }
 
-export function clearMemory(threadId = '') {
+export async function listHandoffsAsync(limit = 30, { supabase } = {}) {
+  const creds = cleanSupabaseCreds(supabase);
+  if (creds) {
+    try {
+      const rows = await sbRequest(creds, 'GET', `sand_handoffs?order=created_at.desc&limit=${limit}`);
+      if (Array.isArray(rows)) {
+        return rows.map((r) => ({
+          id: r.id,
+          threadId: r.thread_id,
+          senderName: r.sender_name || '',
+          activeSku: r.active_sku || '',
+          sampleSummary: r.sample_summary || '',
+          text: r.customer_request || '',
+          status: r.status || 'open',
+          intakeDate: r.intake_date || '',
+          intakeQty: r.intake_qty || '',
+          intakeSize: r.intake_size || '',
+          staffNote: r.staff_note || '',
+          resolvedBy: r.resolved_by || '',
+          updatedAt: r.updated_at || r.created_at,
+          resolvedAt: r.resolved_at || null,
+          ts: r.created_at,
+          source: 'supabase'
+        }));
+      }
+    } catch {}
+  }
+  return listHandoffs(limit).map((r) => ({ ...r, source: 'sqlite' }));
+}
+
+export async function updateHandoffStatus(id, { status = 'in_progress', staffNote, resolvedBy, supabase } = {}) {
+  const numId = Number(id);
+  if (!Number.isFinite(numId) || numId <= 0) {
+    return { ok: false, error: 'ID handoff không hợp lệ' };
+  }
+  const allowedStatus = new Set(['open', 'in_progress', 'done']);
+  const nextStatus = allowedStatus.has(status) ? status : 'in_progress';
+  const now = Date.now();
+  const resolvedAt = nextStatus === 'done' ? now : null;
+
+  let localUpdated = false;
+  try {
+    const existing = getDb().prepare('SELECT * FROM handoffs WHERE id = ?').get(numId);
+    if (existing) {
+      getDb().prepare(`
+        UPDATE handoffs
+        SET status = ?,
+            staff_note = COALESCE(?, staff_note),
+            resolved_by = COALESCE(?, resolved_by),
+            updated_at = ?,
+            resolved_at = ?
+        WHERE id = ?
+      `).run(
+        nextStatus,
+        staffNote !== undefined ? String(staffNote) : null,
+        resolvedBy !== undefined ? String(resolvedBy) : null,
+        now,
+        resolvedAt,
+        numId
+      );
+      localUpdated = true;
+    }
+  } catch {}
+
+  const creds = cleanSupabaseCreds(supabase);
+  let remoteUpdated = false;
+  if (creds) {
+    const patchBody = {
+      status: nextStatus,
+      updated_at: new Date(now).toISOString(),
+      resolved_at: nextStatus === 'done' ? new Date(now).toISOString() : null
+    };
+    if (staffNote !== undefined) patchBody.staff_note = String(staffNote);
+    if (resolvedBy !== undefined) patchBody.resolved_by = String(resolvedBy);
+    try {
+      await sbRequest(creds, 'PATCH', `sand_handoffs?id=eq.${numId}`, patchBody, { Prefer: 'return=representation' }, { trackStats: true });
+      remoteUpdated = true;
+    } catch (err) {
+      if (err?.status === 400) {
+        try {
+          await sbRequest(creds, 'PATCH', `sand_handoffs?id=eq.${numId}`, { status: nextStatus }, { Prefer: 'return=representation' }, { trackStats: true });
+          remoteUpdated = true;
+        } catch (err2) {
+          if (!localUpdated) return { ok: false, error: err2.message };
+        }
+      } else if (!localUpdated) {
+        return { ok: false, error: err.message };
+      }
+    }
+  }
+
+  return { ok: localUpdated || remoteUpdated, id: numId, status: nextStatus, localUpdated, remoteUpdated };
+}
+
+export function clearMemory(threadId = '', { includeRemote = false, supabase } = {}) {
   try {
     const database = getDb();
     if (!threadId) {
       database.exec('DELETE FROM messages; DELETE FROM conversations; DELETE FROM handoffs;');
-      return;
+    } else {
+      database.prepare('DELETE FROM messages WHERE thread_id = ?').run(threadId);
+      database.prepare('DELETE FROM conversations WHERE thread_id = ?').run(threadId);
+      database.prepare('DELETE FROM handoffs WHERE thread_id = ?').run(threadId);
     }
-    database.prepare('DELETE FROM messages WHERE thread_id = ?').run(threadId);
-    database.prepare('DELETE FROM conversations WHERE thread_id = ?').run(threadId);
-    database.prepare('DELETE FROM handoffs WHERE thread_id = ?').run(threadId);
   } catch {}
+
+  if (!includeRemote) return;
+  const creds = cleanSupabaseCreds(supabase);
+  if (creds && threadId) {
+    const enc = encodeURIComponent(threadId);
+    sbRequest(creds, 'DELETE', `sand_messages?thread_id=eq.${enc}`).catch(() => {});
+    sbRequest(creds, 'DELETE', `sand_conversations?thread_id=eq.${enc}`).catch(() => {});
+    sbRequest(creds, 'DELETE', `sand_handoffs?thread_id=eq.${enc}`).catch(() => {});
+  }
 }
 
 export function getMemoryStatus(supabase = {}) {
   const creds = cleanSupabaseCreds(supabase);
   let msgCount = 0;
   let convCount = 0;
+  let handoffCount = 0;
   try {
     msgCount = getDb().prepare('SELECT COUNT(*) AS c FROM messages').get().c || 0;
     convCount = getDb().prepare('SELECT COUNT(*) AS c FROM conversations').get().c || 0;
+    handoffCount = getDb().prepare('SELECT COUNT(*) AS c FROM handoffs').get().c || 0;
   } catch {}
   return {
     backend: creds ? 'Supabase + SQLite Cache' : 'SQLite Local (sandoutfit_memory.db)',
     supabaseConfigured: Boolean(creds),
     dbFile: path.basename(DB_PATH),
     storedConversations: convCount,
-    storedMessages: msgCount
+    storedMessages: msgCount,
+    storedHandoffs: handoffCount,
+    supabaseSync: { ...sbStats }
   };
 }
 
 export async function testSupabaseConnection(supabase = {}) {
   const creds = cleanSupabaseCreds(supabase);
   if (!creds) return { ok: false, error: 'Chưa nhập SUPABASE_URL hoặc SUPABASE_KEY' };
+
+  const keyRole = decodeJwtRole(creds.key);
   try {
-    await sbRequest(creds, 'GET', 'sand_conversations?select=thread_id&limit=1');
-    return { ok: true, message: 'Kết nối Supabase thành công! Sẵn sàng đồng bộ sand_conversations, sand_messages, sand_handoffs.' };
+    await Promise.all([
+      sbRequest(creds, 'GET', 'sand_conversations?select=thread_id&limit=1'),
+      sbRequest(creds, 'GET', 'sand_messages?select=id&limit=1'),
+      sbRequest(creds, 'GET', 'sand_handoffs?select=id&limit=1')
+    ]);
+
+    let schemaUpgraded = true;
+    try {
+      await sbRequest(creds, 'GET', 'sand_handoffs?select=id,staff_note,intake_date&limit=1');
+    } catch {
+      schemaUpgraded = false;
+    }
+
+    const warnings = [];
+    if (keyRole === 'anon') {
+      warnings.push('Đang dùng anon key — RLS đang bật trên Supabase sẽ chặn ghi nếu chưa đổi sang service_role key.');
+    }
+    if (!schemaUpgraded) {
+      warnings.push('Bảng sand_handoffs chưa có cột nâng cấp mới — hãy chạy lại supabase_schema.sql trong SQL Editor.');
+    }
+
+    return {
+      ok: true,
+      keyRole: keyRole || 'unknown',
+      schemaUpgraded,
+      warnings,
+      message: warnings.length
+        ? `Kết nối Supabase OK (cả 3 bảng). Lưu ý: ${warnings.join(' ')}`
+        : 'Kết nối Supabase hoàn hảo! Đủ cả 3 bảng, cột chốt đơn mới & quyền service_role.'
+    };
   } catch (err) {
-    return { ok: false, error: err.message };
+    return { ok: false, keyRole: keyRole || 'unknown', error: err.message };
   }
 }

@@ -233,6 +233,14 @@
         <span class="tag">Slang &amp; Dịp diễn</span>
         <span>Múa Hào Khí Việt Nam mặc gì</span>
       </button>
+      <button class="quick-chip" onclick="quickAsk('budget 400 ca co do ao dai khong')">
+        <span class="tag">Test Fix • Budget / Slang</span>
+        <span>budget 400 ca co do ao dai khong</span>
+      </button>
+      <button class="quick-chip" onclick="quickAsk('ao dai lua do')">
+        <span class="tag">Test Fix • Không dấu</span>
+        <span>ao dai lua do</span>
+      </button>
     </div>
   </aside>
 
@@ -593,18 +601,50 @@
       box.scrollTop = box.scrollHeight;
     }
 
+    function escHtml(s) {
+      return String(s || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
     function renderDebug() {
       const body = document.getElementById('debugBody');
       const s = getActiveSession();
       const m = serverInfo.metrics || {};
       const mem = serverInfo.memory || {};
-      const memLine = `Trí nhớ: ${mem.backend || 'SQLite Local'} (${mem.storedMessages || 0} tin nhắn)`;
-      const statsHtml = `<div class="debug-card"><b>Thống kê &amp; Bộ nhớ phiên</b><pre>${memLine}\nTổng lượt: ${m.totalTurns || 0} | Fast-Path: ${m.fastPath || 0} | Visual 1-1: ${m.visualExact || 0}\nChặn ảnh xạo: ${m.nonOutfitBlocked || 0} | Bàn giao NV: ${m.handoffs || 0}</pre></div>`;
+      const sync = mem.supabaseSync || {};
+      const memLine = `Trí nhớ: ${escHtml(mem.backend || 'SQLite Local')} (${mem.storedMessages || 0} tin nhắn)`;
+      const syncLine = mem.supabaseConfigured
+        ? `\nĐồng bộ Supabase: ${sync.syncedWrites || 0} OK / ${sync.failedWrites || 0} lỗi` + (sync.lastError ? `\nLỗi gần nhất: ${escHtml(sync.lastError)}` : '')
+        : '';
+      const statsHtml = `<div class="debug-card"><b>Thống kê &amp; Bộ nhớ phiên</b><pre>${memLine}${syncLine}\nTổng lượt: ${m.totalTurns || 0} | Fast-Path: ${m.fastPath || 0} | Visual 1-1: ${m.visualExact || 0}\nChặn ảnh xạo: ${m.nonOutfitBlocked || 0} | Bàn giao NV: ${m.handoffs || 0}</pre></div>`;
+
+      const handoffs = Array.isArray(handoffTickets) && handoffTickets.length
+        ? handoffTickets
+        : (Array.isArray(serverInfo.handoffLogs) ? serverInfo.handoffLogs : []);
+      let handoffHtml = '<div class="debug-card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><b>📋 Phiếu Handoff (sand_handoffs)</b><button class="tool-btn" style="padding:2px 6px;font-size:10.5px;" onclick="refreshHandoffs()">Làm mới</button></div>';
+      if (!handoffs.length) {
+        handoffHtml += '<pre>Chưa có phiếu bàn giao nào.</pre></div>';
+      } else {
+        handoffHtml += handoffs.slice(0, 8).map((h) => {
+          const st = h.status || 'open';
+          const badge = st === 'done' ? '✅ Đã chốt' : st === 'in_progress' ? '⏳ Đang xử lý' : '🆕 Mới';
+          const reqTxt = escHtml(String(h.text || h.customer_request || '').slice(0, 80));
+          const metaTxt = [h.senderName || h.threadId, h.activeSku, h.intakeDate, h.intakeQty, h.intakeSize].filter(Boolean).map(escHtml).join(' • ');
+          const btns = h.id
+            ? `<div style="display:flex;gap:4px;margin-top:4px;"><button class="tool-btn" style="padding:2px 6px;font-size:10.5px;" onclick="updateHandoffStatusUi(${Number(h.id)},'in_progress')">Đang xử lý</button><button class="tool-btn ok" style="padding:2px 6px;font-size:10.5px;" onclick="updateHandoffStatusUi(${Number(h.id)},'done')">Đã chốt</button></div>`
+            : '';
+          return `<div style="border-top:1px solid #e2e8f0;padding:6px 0;font-size:11px;"><div><b>${badge}</b> ${metaTxt}</div><div style="color:#475569;">"${reqTxt}"</div>${btns}</div>`;
+        }).join('') + '</div>';
+      }
+
       if (!s || !s.lastDebug) {
-        body.innerHTML = statsHtml + '<div class="debug-card"><b>RAG Inspector</b><pre>Chưa có dữ liệu debug cho phiên này.</pre></div>';
+        body.innerHTML = statsHtml + handoffHtml + '<div class="debug-card"><b>RAG Inspector</b><pre>Chưa có dữ liệu debug cho phiên này.</pre></div>';
         return;
       }
-      body.innerHTML = statsHtml + `<div class="debug-card"><b>RAG Inspector (${s.id})</b><pre>${linkify(JSON.stringify(s.lastDebug, null, 2))}</pre></div>`;
+      body.innerHTML = statsHtml + handoffHtml + `<div class="debug-card"><b>RAG Inspector (${escHtml(s.id)})</b><pre>${linkify(JSON.stringify(s.lastDebug, null, 2))}</pre></div>`;
     }
 
     function renderAll() {
@@ -863,9 +903,42 @@
           if (ri.ok) serverInfo = await ri.json();
         } catch {}
         refreshHealth();
+        refreshHandoffs();
         isSending = false;
         renderAll();
       }
+    }
+
+    let handoffTickets = [];
+    async function refreshHandoffs() {
+      try {
+        const headers = {};
+        if (settings.supabaseUrl) headers['x-supabase-url'] = settings.supabaseUrl;
+        if (settings.supabaseKey) headers['x-supabase-key'] = settings.supabaseKey;
+        const r = await fetch('/api/handoffs?limit=15', { headers });
+        if (!r.ok) return;
+        const d = await r.json();
+        if (Array.isArray(d.items)) {
+          handoffTickets = d.items;
+          renderDebug();
+        }
+      } catch {}
+    }
+
+    async function updateHandoffStatusUi(id, status) {
+      try {
+        const r = await fetch('/api/handoffs/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id,
+            status,
+            supabaseUrl: settings.supabaseUrl || '',
+            supabaseKey: settings.supabaseKey || ''
+          })
+        });
+        if (r.ok) await refreshHandoffs();
+      } catch {}
     }
 
     let catOffset = 0;
@@ -1022,6 +1095,7 @@
         }
       } catch {}
       refreshHealth();
+      refreshHandoffs();
       setTimeout(refreshHealth, 3500);
       renderAll();
     })();

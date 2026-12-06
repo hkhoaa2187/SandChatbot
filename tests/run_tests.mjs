@@ -3,6 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
+import {
+  compactProduct,
+  appendMessage,
+  getRecentMessages,
+  upsertConversationState,
+  getConversationState,
+  recordHandoff,
+  updateHandoffStatus,
+  clearMemory
+} from '../memory_store.mjs';
 
 const require = createRequire(import.meta.url);
 const WORKSPACE = process.cwd();
@@ -53,8 +63,9 @@ try {
 
   function runCode(nodeName, { items, nodeMap = {}, envOverrides = {} }) {
     const rawCode = getNode(nodeName).parameters.jsCode.replaceAll('/home/node/.n8n/bot_state.json', TEMP_STATE.replace(/\\/g, '/'));
+    const mergedOverrides = { SAND_SIMULATOR_MANAGES_SUPABASE: '1', ...envOverrides };
     const saved = {};
-    for (const [k, v] of Object.entries(envOverrides)) {
+    for (const [k, v] of Object.entries(mergedOverrides)) {
       saved[k] = process.env[k];
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
@@ -282,7 +293,7 @@ try {
   const BASE_URL = `http://127.0.0.1:${TEST_PORT}`;
   const proc = spawn(process.execPath, ['--no-warnings', 'test_local.mjs'], {
     cwd: WORKSPACE,
-    env: { ...process.env, PORT: String(TEST_PORT) },
+    env: { ...process.env, PORT: String(TEST_PORT), SAND_SKIP_DOTENV_SUPABASE: '1' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   await new Promise((resolve, reject) => {
@@ -455,7 +466,118 @@ try {
     assert.ok(!/AIza[0-9A-Za-z_-]{20,}/.test(exportText), 'Secret API key leaked in export');
     assert.ok(!exportText.includes('GEMINI_API_KEY') && !exportText.includes('SUPABASE_SERVICE_ROLE_KEY'));
     console.log('[PASS] 26. /api/catalog, /api/health, /api/export-logs & Zero-Secret check');
+
+    // 27. Unaccented "nhung bo ao dai dep" must NOT detect velvet ("nhung")
+    const rNhung = runPrefilter('nhung bo ao dai dep', 't-bug1');
+    assert.equal(rNhung.queryMode, 'RAG_TOP5');
+    assert.deepEqual(rNhung.detectedKeywords.materials, []);
+    assert.ok(rNhung.matchedCount >= 500);
+    console.log(`[PASS] 27. "nhung bo ao dai dep" -> no false "nhung" material (${rNhung.matchedCount} SP)`);
+
+    // 28. Unaccented "ao dai lua do" MUST detect both "lụa" and "đỏ"
+    const rLuaDo = runPrefilter('ao dai lua do', 't-bug2');
+    assert.equal(rLuaDo.queryMode, 'RAG_TOP5');
+    assert.ok(rLuaDo.detectedKeywords.materials.includes('lụa'), 'Missing material lụa');
+    assert.ok(rLuaDo.detectedKeywords.colors.includes('đỏ'), 'Missing color đỏ');
+    console.log(`[PASS] 28. "ao dai lua do" -> detected lụa + đỏ (${rLuaDo.matchedCount} SP)`);
+
+    // 29. "budget 400 ca co do ao dai khong" -> upper cap <=400k (minP=null) & quote calc "150 ca"
+    const rBudget = runPrefilter('budget 400 ca co do ao dai khong', 't-bug3');
+    assert.equal(rBudget.queryMode, 'RAG_TOP5');
+    assert.equal(rBudget.detectedKeywords.priceFilter.minP, null);
+    assert.equal(rBudget.detectedKeywords.priceFilter.maxP, 400);
+    assert.ok(rBudget.matchedCount >= 100);
+    const jCalcSlang = await postChat('http-calc-ca', 'thuê 3 bộ loại 150 ca trong 5 ngày');
+    assert.equal(jCalcSlang.status, 'replied');
+    assert.equal(jCalcSlang.debug.fastPathType, 'PRICE_QUOTE_CALCULATOR');
+    assert.ok(jCalcSlang.replyText.includes('150k') && jCalcSlang.replyText.includes('720k'), `Unexpected slang calc: ${jCalcSlang.replyText}`);
+    console.log('[PASS] 29. Budget slang ("budget 400 ca" -> maxP=400 & quote "150 ca" -> 720k)');
+
+    // 30. New customer with qty + date ("thuê 3 bộ bà ba ngày 20/12 có không") -> SMART_INTAKE_HANDOFF
+    const jDirectBook = await postChat('http-direct-book', 'thuê 3 bộ bà ba ngày 20/12 có không');
+    assert.equal(jDirectBook.status, 'silent_handoff');
+    assert.equal(jDirectBook.debug.fastPathType, 'SMART_INTAKE_HANDOFF');
+    console.log('[PASS] 30. Direct availability with qty+date -> immediate SILENT_HANDOFF');
+
+    // 31. Combo followup clean mats, Cross-sell style match & Size Advisor "1m5 45kg"
+    await postChat('http-combo-follow', 'https://sandoutfit.com/products/nhan-ban-tu-nhan-ban-tu-nhan-ban-tu-nhan-ban-tu-outfit-phoi-san-1');
+    const jComboFollow = await postChat('http-combo-follow', 'bộ này bao gồm những gì');
+    assert.equal(jComboFollow.debug.fastPathType, 'COMBO_PARTS_DETAIL');
+    assert.ok(jComboFollow.replyText.includes('150k'));
+
+    await postChat('http-follow-mat', 'có bà ba đỏ không');
+    await postChat('http-follow-mat', '1');
+    const jMatFollow = await postChat('http-follow-mat', 'bộ này chất liệu vải gì');
+    assert.equal(jMatFollow.debug.fastPathType, 'ACTIVE_PRODUCT_FOLLOWUP');
+    assert.ok(!jMatFollow.replyText.includes('lụa/gấm/voan/tơ/ren/da/lông'), 'Noisy 7-material dump should be filtered');
+
+    assert.ok(!String(jAcc.topKButtons?.[0]?.label || '').includes("H'Mông"), `Ethnic accessory leaked #1 for Áo Dài: ${jAcc.topKButtons?.[0]?.label}`);
+
+    const jSizeShort = await postChat('http-size-1m5', 'em 1m5 45kg mặc vừa không');
+    assert.equal(jSizeShort.status, 'replied');
+    assert.equal(jSizeShort.debug.fastPathType, 'SIZE_ADVISOR');
+    assert.ok(jSizeShort.replyText.includes('size S'));
+    console.log('[PASS] 31. Active followup clean mats, smart accessory cross-sell & 1m5 size advisor');
+
+    // 32. memory_store.mjs & HTTP /api/handoffs + /api/handoffs/update workflow
+    const unitTid = 'unit-mem-test';
+    clearMemory(unitTid);
+    const fullProd = ragIndex.find((x) => x.sku === 'TBL0403') || ragIndex[0];
+    const compacted = compactProduct({ ...fullProd, extraNoise: 'x'.repeat(500) });
+    assert.equal('extraNoise' in compacted, false);
+
+    upsertConversationState(unitTid, {
+      senderName: 'Khách Unit',
+      activeProduct: compacted,
+      lastResults: [compacted]
+    });
+    // Partial update (no activeProduct passed) MUST NOT wipe existing activeProduct
+    upsertConversationState(unitTid, { pageOffset: 4 });
+    const stMerged = getConversationState(unitTid);
+    assert.equal(stMerged.pageOffset, 4);
+    assert.equal(stMerged.activeProduct?.sku, compacted.sku);
+
+    appendMessage(unitTid, 'user', 'chào shop');
+    appendMessage(unitTid, 'system', 'SILENT_HANDOFF');
+    appendMessage(unitTid, 'model', 'dạ chào bạn');
+    const recMsgs = await getRecentMessages(unitTid, 10);
+    assert.equal(recMsgs.length, 2);
+    assert.ok(!recMsgs.some((m) => m.text === 'SILENT_HANDOFF'), 'System message leaked into chat history');
+
+    const hId = recordHandoff(unitTid, {
+      senderName: 'Khách Unit',
+      activeSku: compacted.sku,
+      sampleSummary: compacted.n,
+      customerRequest: 'ngày 20/12 lấy 3 bộ size M'
+    });
+    assert.ok(hId > 0);
+    const rHList = await fetch(`${BASE_URL}/api/handoffs?limit=20`);
+    const jHList = await rHList.json();
+    assert.ok(jHList.items.some((h) => h.id === hId && h.intakeDate.includes('20/12')));
+
+    const rHUpd = await fetch(`${BASE_URL}/api/handoffs/update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: hId, status: 'done', staffNote: 'Đã giữ đồ cho khách', resolvedBy: 'NV Thảo' })
+    });
+    assert.equal(rHUpd.status, 200);
+    const jHUpd = await rHUpd.json();
+    assert.equal(jHUpd.status, 'done');
+    clearMemory(unitTid);
+    console.log('[PASS] 32. memory_store.mjs merge safety, role filter & /api/handoffs/update workflow');
+
+    // 33. supabase_schema.sql idempotency & n8n Supabase hooks check
+    const sqlTxt = fs.readFileSync(path.join(WORKSPACE, 'supabase_schema.sql'), 'utf8');
+    assert.equal(/drop\s+table/i.test(sqlTxt), false, 'supabase_schema.sql must never DROP TABLE');
+    assert.ok(sqlTxt.includes('v_sand_open_handoffs') && sqlTxt.includes('v_sand_daily_metrics') && sqlTxt.includes('cleanup_old_sand_messages'));
+    assert.ok(sqlTxt.includes('add column if not exists intake_date'));
+    const readNodeCode = getNode('Đọc File Sản Phẩm Clean').parameters.jsCode;
+    const tachNodeCode = getNode('Tách ảnh sản phẩm').parameters.jsCode;
+    const staffNodeCode = getNode('Soạn thông báo nhân viên').parameters.jsCode;
+    assert.ok(readNodeCode.includes('sand_conversations') && tachNodeCode.includes('sand_messages') && staffNodeCode.includes('sand_handoffs'));
+    console.log('[PASS] 33. supabase_schema.sql idempotent migration & n8n bidirectional Supabase hooks');
   } finally {
+    clearMemory('unit-mem-test');
     proc.kill();
   }
 } finally {

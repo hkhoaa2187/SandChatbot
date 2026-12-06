@@ -108,7 +108,10 @@ class VisualSearchEngine:
         else:
             self.prod_idx = np.arange(len(self.emb_mat), dtype=np.int32)
 
-        self.model = AutoModel.from_pretrained('google/mobilenet_v2_1.0_224').to('cpu').eval()
+        try:
+            self.model = AutoModel.from_pretrained('google/mobilenet_v2_1.0_224', local_files_only=True).to('cpu').eval()
+        except Exception:
+            self.model = AutoModel.from_pretrained('google/mobilenet_v2_1.0_224').to('cpu').eval()
 
     def _score_one_pil(self, im):
         dh_q = compute_dhash_u64(im)

@@ -9,8 +9,11 @@ import {
   getRecentMessages,
   upsertConversationState,
   getConversationState,
+  getConversationStateAsync,
   recordHandoff,
   listHandoffs,
+  listHandoffsAsync,
+  updateHandoffStatus,
   clearMemory,
   getMemoryStatus,
   testSupabaseConnection
@@ -40,8 +43,9 @@ const localEnv = { ...loadDotEnv('.env'), ...loadDotEnv('.env.local') };
 const ENV_GEMINI_KEY = String(process.env.GEMINI_API_KEY || localEnv.GEMINI_API_KEY || '').trim();
 const ENV_GEMINI_MODEL = String(process.env.GEMINI_MODEL || localEnv.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
 const ENV_N8N_WEBHOOK = String(process.env.N8N_CHAT_WEBHOOK_URL || localEnv.N8N_CHAT_WEBHOOK_URL || 'http://localhost:5678/webhook/sandoutfit-local-chat-test/chat').trim();
-const ENV_SUPABASE_URL = String(process.env.SUPABASE_URL || localEnv.SUPABASE_URL || '').trim();
-const ENV_SUPABASE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || localEnv.SUPABASE_SERVICE_ROLE_KEY || localEnv.SUPABASE_ANON_KEY || '').trim();
+const SKIP_ENV_SB = process.env.SAND_SKIP_DOTENV_SUPABASE === '1';
+const ENV_SUPABASE_URL = SKIP_ENV_SB ? '' : String(process.env.SUPABASE_URL || localEnv.SUPABASE_URL || '').trim();
+const ENV_SUPABASE_KEY = SKIP_ENV_SB ? '' : String(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || localEnv.SUPABASE_SERVICE_ROLE_KEY || localEnv.SUPABASE_ANON_KEY || '').trim();
 
 const PORT = Number(process.env.PORT || 3456);
 const VISUAL_URL = String(process.env.VISUAL_SEARCH_URL || 'http://127.0.0.1:3457').trim();
@@ -142,8 +146,9 @@ function stripDiacriticsForSearch(s) {
 
 function runN8nCode(rawCode, { items, nodeMap = {}, envOverrides = {} }) {
   const patchedCode = rawCode.replaceAll('/home/node/.n8n/bot_state.json', STATE_FILE.replace(/\\/g, '/'));
+  const mergedOverrides = { SAND_SIMULATOR_MANAGES_SUPABASE: '1', ...envOverrides };
   const savedEnv = {};
-  for (const [k, v] of Object.entries(envOverrides)) {
+  for (const [k, v] of Object.entries(mergedOverrides)) {
     savedEnv[k] = process.env[k];
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
@@ -662,7 +667,7 @@ async function handleTurn(payload) {
     supabaseUrl: String(payload.supabaseUrl || ENV_SUPABASE_URL || '').trim(),
     supabaseKey: String(payload.supabaseKey || ENV_SUPABASE_KEY || '').trim()
   };
-  const savedMemory = getConversationState(threadId);
+  const savedMemory = await getConversationStateAsync(threadId, { supabase: supabaseCfg });
 
   // 4. Chạy Pre-filter RAG (bao gồm Non-Outfit Gate, Smart Intake, Chọn 1-4, Xem thêm, Tương tự từ Trí nhớ, Visual Search merge)
   const preOut = runN8nCode(artifacts.prefilterCode, {
@@ -1038,10 +1043,49 @@ const server = http.createServer(async (req, res) => {
       port: PORT,
       uptimeSec: Math.round(process.uptime()),
       visualSearch: { url: VISUAL_URL, ok: vsOk, indexedCount: vsCount },
-      memory: { backend: memInfo.backend, storedMessages: memInfo.storedMessages, handoffs: memInfo.handoffs },
+      memory: {
+        backend: memInfo.backend,
+        storedMessages: memInfo.storedMessages,
+        storedHandoffs: memInfo.storedHandoffs,
+        handoffs: memInfo.storedHandoffs,
+        supabaseSync: memInfo.supabaseSync
+      },
       catalog: { productsCount: artifacts.productsList.length, collectionsCount: artifacts.collectionsMap.length },
       metrics: simulatorMetrics
     }));
+    return;
+  }
+  if (req.method === 'GET' && pathname === '/api/handoffs') {
+    const limit = Math.min(Math.max(Number(reqUrl.searchParams.get('limit') || 30), 1), 100);
+    const sbUrl = String(req.headers['x-supabase-url'] || ENV_SUPABASE_URL || '').trim();
+    const sbKey = String(req.headers['x-supabase-key'] || ENV_SUPABASE_KEY || '').trim();
+    const rows = await listHandoffsAsync(limit, { supabase: { supabaseUrl: sbUrl, supabaseKey: sbKey } });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, items: rows }));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/handoffs/update') {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', async () => {
+      try {
+        const parsed = JSON.parse(body || '{}');
+        const upd = await updateHandoffStatus(parsed.id, {
+          status: parsed.status,
+          staffNote: parsed.staffNote,
+          resolvedBy: parsed.resolvedBy,
+          supabase: {
+            supabaseUrl: parsed.supabaseUrl || ENV_SUPABASE_URL,
+            supabaseKey: parsed.supabaseKey || ENV_SUPABASE_KEY
+          }
+        });
+        res.writeHead(upd.ok ? 200 : 400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(upd));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: err.message }));
+      }
+    });
     return;
   }
   if (req.method === 'GET' && pathname === '/api/catalog') {
@@ -1113,7 +1157,7 @@ const server = http.createServer(async (req, res) => {
       exportedAt: new Date().toISOString(),
       simulatorPort: PORT,
       metrics: simulatorMetrics,
-      memory: { backend: memInfo.backend, storedMessages: memInfo.storedMessages, handoffs: memInfo.handoffs },
+      memory: { backend: memInfo.backend, storedMessages: memInfo.storedMessages, handoffs: memInfo.storedHandoffs, supabaseSync: memInfo.supabaseSync },
       sessions: safeSessions,
       handoffLogs: listHandoffs(50)
     };

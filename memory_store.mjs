@@ -115,8 +115,11 @@ function cleanSupabaseCreds(cfg = {}) {
 }
 
 function decodeJwtRole(token = '') {
+  const tok = String(token || '').trim();
+  if (tok.startsWith('sb_secret_')) return 'service_role';
+  if (tok.startsWith('sb_publishable_')) return 'anon';
   try {
-    const parts = String(token).split('.');
+    const parts = tok.split('.');
     if (parts.length !== 3) return '';
     const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
     const pad = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
@@ -127,19 +130,26 @@ function decodeJwtRole(token = '') {
   }
 }
 
-async function sbRequest(creds, method, tablePath, body = null, extraHeaders = {}, { trackStats = false } = {}) {
+function buildSupabaseHeaders(key, extraHeaders = {}) {
   const headers = {
-    apikey: creds.key,
-    Authorization: `Bearer ${creds.key}`,
+    apikey: key,
     'Content-Type': 'application/json',
     ...extraHeaders
   };
+  if (String(key || '').split('.').length === 3) {
+    headers.Authorization = `Bearer ${key}`;
+  }
+  return headers;
+}
+
+async function sbRequest(creds, method, tablePath, body = null, extraHeaders = {}, { trackStats = false } = {}) {
+  const headers = buildSupabaseHeaders(creds.key, extraHeaders);
   try {
     const resp = await fetch(`${creds.url}/rest/v1/${tablePath}`, {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(3500)
+      signal: AbortSignal.timeout(8000)
     });
     if (!resp.ok) {
       const txt = await resp.text().catch(() => '');

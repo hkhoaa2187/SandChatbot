@@ -173,7 +173,10 @@
 
     <div class="sb-section-hd">
       <span>Hội thoại giả lập</span>
-      <button class="sb-add-btn" onclick="createCustomerSession()">+ Phiên mới</button>
+      <div style="display:flex; gap:5px;">
+        <button class="sb-add-btn" id="syncSbBtn" title="Tải hội thoại & tin nhắn từ Supabase" onclick="syncFromSupabase(true)">☁️ Supabase</button>
+        <button class="sb-add-btn" onclick="createCustomerSession()">+ Phiên mới</button>
+      </div>
     </div>
     <div class="conv-list" id="convList"></div>
 
@@ -481,15 +484,16 @@
       wrap.innerHTML = '';
 
       for (const s of sessions) {
-        const last = s.messages[s.messages.length - 1];
+        const last = (s.messages || [])[s.messages.length - 1];
         const div = document.createElement('div');
         div.className = 'conv-item' + (activeId === s.id ? ' active' : '');
         div.onclick = () => switchChat(s.id);
+        const remoteTag = s.isRemote ? ' <span style="font-size:10px;color:#0284c7;font-weight:700;">☁️</span>' : '';
         div.innerHTML = `
-          <div class="avatar">${s.name.slice(-1)}<span class="dot ${s.muted ? 'muted' : ''}"></span></div>
+          <div class="avatar">${escHtml((s.name || 'K').slice(-1))}<span class="dot ${s.muted ? 'muted' : ''}"></span></div>
           <div class="conv-meta">
-            <div class="conv-name"><span>${s.name}</span></div>
-            <div class="conv-prev">${(last?.text || '').replace(/\n/g, ' ').slice(0, 42)}</div>
+            <div class="conv-name"><span>${escHtml(s.name || s.id)}${remoteTag}</span></div>
+            <div class="conv-prev">${escHtml((last?.text || (s.isRemote ? 'Bấm để tải tin nhắn từ Supabase' : '')).replace(/\n/g, ' ').slice(0, 42))}</div>
           </div>`;
         wrap.appendChild(div);
       }
@@ -659,6 +663,10 @@
       activeId = id;
       if (id === STAFF_ID) staffUnread = 0;
       renderAll();
+      const s = getActiveSession();
+      if (s && s.isRemote && !s.messagesLoaded) {
+        loadRemoteMessages(id);
+      }
     }
 
     function createCustomerSession() {
@@ -717,14 +725,14 @@
           })
         });
         const j = await r.json();
-        st.style.color = j.ok ? '#15803d' : '#dc2626';
-        st.textContent = j.ok ? '✅ Kết nối OK!' : ('❌ ' + (j.error || 'Lỗi'));
+        st.style.color = j.ok ? (j.warnings?.length ? '#b45309' : '#15803d') : '#dc2626';
+        st.textContent = j.ok ? ('✅ ' + (j.message || 'Kết nối OK!')) : ('❌ ' + (j.error || 'Lỗi'));
       } catch (e) {
         st.style.color = '#dc2626';
         st.textContent = '❌ ' + e.message;
       }
     }
-    function saveSettings() {
+    async function saveSettings() {
       const checked = document.querySelector('input[name="eng"]:checked')?.value || 'mock';
       settings = {
         engine: checked,
@@ -736,7 +744,16 @@
       };
       localStorage.setItem('sand_sim_settings', JSON.stringify(settings));
       closeSettings();
-      renderHeader();
+      try {
+        const ri = await fetch('/api/info', { headers: sbHeaders() });
+        if (ri.ok) serverInfo = await ri.json();
+      } catch {}
+      renderAll();
+      if (settings.supabaseUrl && settings.supabaseKey) {
+        syncFromSupabase(false);
+      } else {
+        refreshHandoffs();
+      }
     }
 
     function readImageFile(file) {
@@ -899,7 +916,7 @@
         session.messages.push({ role: 'sys', text: 'Lỗi kết nối simulator: ' + err.message, time: nowStr() });
       } finally {
         try {
-          const ri = await fetch('/api/info');
+          const ri = await fetch('/api/info', { headers: sbHeaders() });
           if (ri.ok) serverInfo = await ri.json();
         } catch {}
         refreshHealth();
@@ -909,13 +926,96 @@
       }
     }
 
+    function sbHeaders() {
+      const h = {};
+      if (settings.supabaseUrl) h['x-supabase-url'] = settings.supabaseUrl;
+      if (settings.supabaseKey) h['x-supabase-key'] = settings.supabaseKey;
+      return h;
+    }
+
+    function fmtIsoTime(iso) {
+      if (!iso) return nowStr();
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? nowStr() : d.toTimeString().slice(0, 5);
+    }
+
+    async function loadRemoteMessages(threadId) {
+      const s = sessions.find((x) => x.id === threadId);
+      if (!s) return;
+      try {
+        const r = await fetch(`/api/messages?threadId=${encodeURIComponent(threadId)}&limit=60`, { headers: sbHeaders() });
+        if (!r.ok) return;
+        const d = await r.json();
+        const rows = Array.isArray(d.items) ? d.items : [];
+        s.messages = rows.length
+          ? rows.map((m) => ({
+              role: m.role === 'user' ? 'user' : m.role === 'model' ? 'bot' : 'sys',
+              text: m.role === 'system' && m.text === 'SILENT_HANDOFF' ? '🔇 Bot IM LẶNG hoàn toàn với khách (SILENT_HANDOFF) & đã chuyển sang Nhóm Nhân Viên.' : m.text,
+              images: Array.isArray(m.images) ? m.images : [],
+              time: fmtIsoTime(m.createdAt)
+            }))
+          : [{ role: 'sys', text: 'Chưa có tin nhắn nào được lưu cho phiên này.', time: nowStr() }];
+        s.messagesLoaded = true;
+        renderAll();
+      } catch {}
+    }
+
+    async function syncFromSupabase(interactive = false) {
+      const btn = document.getElementById('syncSbBtn');
+      if (btn) btn.textContent = '⏳ Đang tải...';
+      try {
+        const headers = sbHeaders();
+        const [rInfo, rConv] = await Promise.all([
+          fetch('/api/info', { headers }),
+          fetch('/api/conversations?limit=30', { headers })
+        ]);
+        if (rInfo.ok) serverInfo = await rInfo.json();
+        if (rConv.ok) {
+          const d = await rConv.json();
+          if (interactive && d.source !== 'supabase' && !serverInfo.hasEnvSupabase) {
+            openSettings();
+            alert('Bạn chưa nhập SUPABASE_URL và service_role key! Hãy dán vào mục Bộ nhớ Supabase rồi bấm Lưu cấu hình.');
+            return;
+          }
+          const remoteList = Array.isArray(d.items) ? d.items : [];
+          for (const rc of remoteList) {
+            const existing = sessions.find((x) => x.id === rc.threadId);
+            if (existing) {
+              existing.name = rc.senderName || existing.name;
+              existing.muted = Boolean(rc.muted);
+              existing.isRemote = rc.source === 'supabase';
+              existing.messagesLoaded = false;
+            } else {
+              sessions.push({
+                id: rc.threadId,
+                name: rc.senderName || rc.threadId,
+                messages: [{ role: 'sys', text: `☁️ Đã tìm thấy hội thoại từ ${rc.source === 'supabase' ? 'Supabase' : 'SQLite'} (bấm để xem tin nhắn).`, time: fmtIsoTime(rc.updatedAt) }],
+                muted: Boolean(rc.muted),
+                isRemote: rc.source === 'supabase',
+                messagesLoaded: false,
+                lastBotText: '',
+                lastDebug: rc.activeProduct ? { activeMemory: `${rc.activeSku || ''} ${rc.activeProduct.sn || rc.activeProduct.n || ''}`.trim() } : null
+              });
+            }
+          }
+          if (remoteList.length > 0 && activeId && sessions.some((x) => x.id === activeId && x.isRemote)) {
+            await loadRemoteMessages(activeId);
+          } else if (interactive && remoteList.length > 0 && remoteList[0].source === 'supabase') {
+            activeId = remoteList[0].threadId;
+            await loadRemoteMessages(activeId);
+          }
+        }
+        await refreshHandoffs();
+        renderAll();
+      } catch {} finally {
+        if (btn) btn.textContent = '☁️ Supabase';
+      }
+    }
+
     let handoffTickets = [];
     async function refreshHandoffs() {
       try {
-        const headers = {};
-        if (settings.supabaseUrl) headers['x-supabase-url'] = settings.supabaseUrl;
-        if (settings.supabaseKey) headers['x-supabase-key'] = settings.supabaseKey;
-        const r = await fetch('/api/handoffs?limit=15', { headers });
+        const r = await fetch('/api/handoffs?limit=15', { headers: sbHeaders() });
         if (!r.ok) return;
         const d = await r.json();
         if (Array.isArray(d.items)) {
@@ -948,7 +1048,7 @@
       const pill = document.getElementById('visualStatusPill');
       if (!pill) return;
       try {
-        const r = await fetch('/api/health');
+        const r = await fetch('/api/health', { headers: sbHeaders() });
         if (!r.ok) return;
         const h = await r.json();
         if (h.visualSearch && h.visualSearch.ok) {
@@ -1087,7 +1187,7 @@
 
     (async function init() {
       try {
-        const r = await fetch('/api/info');
+        const r = await fetch('/api/info', { headers: sbHeaders() });
         serverInfo = await r.json();
         document.getElementById('datasetStat').textContent = `${serverInfo.productsCount.toLocaleString('vi-VN')} SP • ${serverInfo.collectionsCount} danh mục`;
         if (serverInfo.hasEnvGeminiKey && settings.engine === 'mock') {
@@ -1095,7 +1195,11 @@
         }
       } catch {}
       refreshHealth();
-      refreshHandoffs();
+      if (serverInfo.hasEnvSupabase || (settings.supabaseUrl && settings.supabaseKey)) {
+        syncFromSupabase(false);
+      } else {
+        refreshHandoffs();
+      }
       setTimeout(refreshHealth, 3500);
       renderAll();
     })();

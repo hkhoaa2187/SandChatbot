@@ -498,6 +498,85 @@ export async function updateHandoffStatus(id, { status = 'in_progress', staffNot
   return { ok: localUpdated || remoteUpdated, id: numId, status: nextStatus, localUpdated, remoteUpdated };
 }
 
+export async function listConversationsAsync(limit = 30, { supabase } = {}) {
+  const creds = cleanSupabaseCreds(supabase);
+  if (creds) {
+    try {
+      const rows = await sbRequest(creds, 'GET', `sand_conversations?order=updated_at.desc&limit=${limit}`);
+      if (Array.isArray(rows)) {
+        return rows.map((r) => ({
+          threadId: r.thread_id,
+          senderName: r.sender_name || r.thread_id,
+          activeSku: r.active_sku || '',
+          activeProduct: r.active_product || null,
+          muted: Boolean(r.muted_info),
+          updatedAt: r.updated_at || null,
+          source: 'supabase'
+        }));
+      }
+    } catch {}
+  }
+
+  try {
+    const parseSafe = (s, def) => { try { return s ? JSON.parse(s) : def; } catch { return def; } };
+    const rows = getDb()
+      .prepare('SELECT thread_id, sender_name, active_sku, active_product, muted_info, updated_at FROM conversations ORDER BY updated_at DESC LIMIT ?')
+      .all(limit);
+    return rows.map((r) => ({
+      threadId: r.thread_id,
+      senderName: r.sender_name || r.thread_id,
+      activeSku: r.active_sku || '',
+      activeProduct: parseSafe(r.active_product, null),
+      muted: Boolean(parseSafe(r.muted_info, null)),
+      updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : null,
+      source: 'sqlite'
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function listMessagesAsync(threadId, limit = 60, { supabase } = {}) {
+  if (!threadId) return [];
+  const creds = cleanSupabaseCreds(supabase);
+  if (creds) {
+    try {
+      const rows = await sbRequest(
+        creds,
+        'GET',
+        `sand_messages?thread_id=eq.${encodeURIComponent(threadId)}&order=id.desc&limit=${limit}`
+      );
+      if (Array.isArray(rows)) {
+        return rows.reverse().map((r) => ({
+          id: r.id,
+          role: r.role,
+          text: r.content || '',
+          images: Array.isArray(r.image_urls) ? r.image_urls : [],
+          meta: r.meta || {},
+          createdAt: r.created_at || null
+        }));
+      }
+    } catch {}
+  }
+
+  try {
+    const parseSafe = (s, def) => { try { return s ? JSON.parse(s) : def; } catch { return def; } };
+    const rows = getDb()
+      .prepare('SELECT id, role, content, image_urls, meta, created_at FROM messages WHERE thread_id = ? ORDER BY id DESC LIMIT ?')
+      .all(threadId, limit);
+    return rows.reverse().map((r) => ({
+      id: r.id,
+      role: r.role,
+      text: r.content || '',
+      images: parseSafe(r.image_urls, []),
+      meta: parseSafe(r.meta, {}),
+      createdAt: r.created_at ? new Date(r.created_at).toISOString() : null
+    }));
+  } catch {
+    return [];
+  }
+}
+
 export function clearMemory(threadId = '', { includeRemote = false, supabase } = {}) {
   try {
     const database = getDb();

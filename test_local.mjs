@@ -14,6 +14,8 @@ import {
   listHandoffs,
   listHandoffsAsync,
   updateHandoffStatus,
+  listConversationsAsync,
+  listMessagesAsync,
   clearMemory,
   getMemoryStatus,
   testSupabaseConnection
@@ -1024,9 +1026,16 @@ function resetState(threadId) {
   try { fs.writeFileSync(STATE_FILE, JSON.stringify(st), 'utf8'); } catch {}
 }
 
+function getRequestSupabaseCfg(req) {
+  const supabaseUrl = String(req.headers?.['x-supabase-url'] || ENV_SUPABASE_URL || '').trim();
+  const supabaseKey = String(req.headers?.['x-supabase-key'] || ENV_SUPABASE_KEY || '').trim();
+  return { supabaseUrl, supabaseKey };
+}
+
 const server = http.createServer(async (req, res) => {
   const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
   const pathname = reqUrl.pathname;
+  const reqSupabase = getRequestSupabaseCfg(req);
 
   if (req.method === 'GET' && pathname === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -1035,13 +1044,13 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'GET' && pathname === '/api/info') {
     const artifacts = loadWorkflowArtifacts();
-    const memInfo = getMemoryStatus({ supabaseUrl: ENV_SUPABASE_URL, supabaseKey: ENV_SUPABASE_KEY });
+    const memInfo = getMemoryStatus(reqSupabase);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({
       productsCount: artifacts.productsList.length,
       collectionsCount: artifacts.collectionsMap.length,
       hasEnvGeminiKey: Boolean(ENV_GEMINI_KEY),
-      hasEnvSupabase: Boolean(ENV_SUPABASE_URL && ENV_SUPABASE_KEY),
+      hasEnvSupabase: Boolean(reqSupabase.supabaseUrl && reqSupabase.supabaseKey),
       memory: memInfo,
       defaultModel: ENV_GEMINI_MODEL,
       n8nWebhookUrl: ENV_N8N_WEBHOOK,
@@ -1052,7 +1061,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'GET' && pathname === '/api/health') {
     const artifacts = loadWorkflowArtifacts();
-    const memInfo = getMemoryStatus({ supabaseUrl: ENV_SUPABASE_URL, supabaseKey: ENV_SUPABASE_KEY });
+    const memInfo = getMemoryStatus(reqSupabase);
     let vsOk = false;
     let vsCount = 0;
     try {
@@ -1083,11 +1092,24 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'GET' && pathname === '/api/handoffs') {
     const limit = Math.min(Math.max(Number(reqUrl.searchParams.get('limit') || 30), 1), 100);
-    const sbUrl = String(req.headers['x-supabase-url'] || ENV_SUPABASE_URL || '').trim();
-    const sbKey = String(req.headers['x-supabase-key'] || ENV_SUPABASE_KEY || '').trim();
-    const rows = await listHandoffsAsync(limit, { supabase: { supabaseUrl: sbUrl, supabaseKey: sbKey } });
+    const rows = await listHandoffsAsync(limit, { supabase: reqSupabase });
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ ok: true, items: rows }));
+    return;
+  }
+  if (req.method === 'GET' && pathname === '/api/conversations') {
+    const limit = Math.min(Math.max(Number(reqUrl.searchParams.get('limit') || 30), 1), 100);
+    const rows = await listConversationsAsync(limit, { supabase: reqSupabase });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, source: reqSupabase.supabaseUrl && reqSupabase.supabaseKey ? 'supabase' : 'sqlite', items: rows }));
+    return;
+  }
+  if (req.method === 'GET' && pathname === '/api/messages') {
+    const tid = String(reqUrl.searchParams.get('threadId') || '').trim();
+    const limit = Math.min(Math.max(Number(reqUrl.searchParams.get('limit') || 60), 1), 200);
+    const rows = await listMessagesAsync(tid, limit, { supabase: reqSupabase });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, threadId: tid, items: rows }));
     return;
   }
   if (req.method === 'POST' && pathname === '/api/handoffs/update') {

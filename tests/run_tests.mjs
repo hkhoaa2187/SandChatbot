@@ -661,6 +661,28 @@ try {
       assert.equal(rB.queryMode, 'POLICY_OR_CHAT');
     }
     console.log('[PASS] 40. All 33 n8n nodes + simulator HTML script syntax valid & boundary inputs safe');
+
+    // 41. Live Supabase / SQLite /api/conversations, /api/messages & header-based Supabase status
+    const rConvs = await fetch(`${BASE_URL}/api/conversations?limit=20`);
+    assert.equal(rConvs.status, 200);
+    const jConvs = await rConvs.json();
+    assert.equal(jConvs.ok, true);
+    assert.ok(Array.isArray(jConvs.items) && jConvs.items.some((c) => c.threadId === 'http-rag'));
+
+    const rMsgs = await fetch(`${BASE_URL}/api/messages?threadId=http-rag&limit=30`);
+    assert.equal(rMsgs.status, 200);
+    const jMsgs = await rMsgs.json();
+    assert.equal(jMsgs.ok, true);
+    assert.ok(Array.isArray(jMsgs.items) && jMsgs.items.length >= 2);
+
+    const rHdrInfo = await fetch(`${BASE_URL}/api/info`, {
+      headers: { 'x-supabase-url': 'https://demo.supabase.co', 'x-supabase-key': 'dummy_test_token' }
+    });
+    const jHdrInfo = await rHdrInfo.json();
+    assert.equal(jHdrInfo.hasEnvSupabase, true);
+    assert.equal(jHdrInfo.memory.backend, 'Supabase + SQLite Cache');
+    assert.ok(!JSON.stringify(jHdrInfo).includes('dummy_test_token'));
+    console.log('[PASS] 41. /api/conversations, /api/messages & browser-header Supabase status check');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

@@ -651,6 +651,43 @@ export function clearMemory(threadId = '', { includeRemote = false, supabase } =
   }
 }
 
+export async function deleteConversationAsync(threadId, { includeRemote = false, supabase } = {}) {
+  const tid = String(threadId || '').trim();
+  if (!tid) {
+    return { ok: false, error: 'Thiếu threadId', deletedLocal: false, deletedRemote: false };
+  }
+
+  let deletedLocal = false;
+  try {
+    const database = getDb();
+    database.prepare('DELETE FROM messages WHERE thread_id = ?').run(tid);
+    database.prepare('DELETE FROM conversations WHERE thread_id = ?').run(tid);
+    database.prepare('DELETE FROM handoffs WHERE thread_id = ?').run(tid);
+    deletedLocal = true;
+  } catch {}
+
+  if (!includeRemote) {
+    return { ok: true, threadId: tid, deletedLocal, deletedRemote: false };
+  }
+
+  const creds = cleanSupabaseCreds(supabase);
+  if (!creds) {
+    return { ok: true, threadId: tid, deletedLocal, deletedRemote: false };
+  }
+
+  const enc = encodeURIComponent(tid);
+  try {
+    await Promise.all([
+      sbRequest(creds, 'DELETE', `sand_messages?thread_id=eq.${enc}`, null, {}, { trackStats: true }),
+      sbRequest(creds, 'DELETE', `sand_handoffs?thread_id=eq.${enc}`, null, {}, { trackStats: true }),
+      sbRequest(creds, 'DELETE', `sand_conversations?thread_id=eq.${enc}`, null, {}, { trackStats: true })
+    ]);
+    return { ok: true, threadId: tid, deletedLocal, deletedRemote: true };
+  } catch (err) {
+    return { ok: false, threadId: tid, deletedLocal, deletedRemote: false, error: err.message };
+  }
+}
+
 export function getMemoryStatus(supabase = {}) {
   const creds = cleanSupabaseCreds(supabase);
   let msgCount = 0;

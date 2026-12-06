@@ -18,6 +18,7 @@ import {
   listConversationsAsync,
   listMessagesAsync,
   clearMemory,
+  deleteConversationAsync,
   getMemoryStatus,
   testSupabaseConnection
 } from './memory_store.mjs';
@@ -1002,19 +1003,8 @@ async function handleTurn(payload) {
   };
 }
 
-function resetState(threadId) {
-  clearMemory(threadId || '');
-  if (!threadId) {
-    try { if (fs.existsSync(STATE_FILE)) fs.unlinkSync(STATE_FILE); } catch {}
-    staticStore.mutedThreads = {};
-    staticStore.queues = {};
-    staticStore.recentBotReplies = {};
-    staticStore.lastTopK = {};
-    staticStore.pendingHandoff = {};
-    for (const k of Object.keys(chatHistories)) delete chatHistories[k];
-    handoffLogs.length = 0;
-    return;
-  }
+function clearLocalThreadRuntime(threadId) {
+  if (!threadId) return;
   delete staticStore.mutedThreads[threadId];
   delete staticStore.queues[threadId];
   delete staticStore.recentBotReplies[threadId];
@@ -1028,6 +1018,22 @@ function resetState(threadId) {
   if (st.lastTopK) delete st.lastTopK[threadId];
   if (st.pendingHandoff) delete st.pendingHandoff[threadId];
   try { fs.writeFileSync(STATE_FILE, JSON.stringify(st), 'utf8'); } catch {}
+}
+
+function resetState(threadId) {
+  clearMemory(threadId || '');
+  if (!threadId) {
+    try { if (fs.existsSync(STATE_FILE)) fs.unlinkSync(STATE_FILE); } catch {}
+    staticStore.mutedThreads = {};
+    staticStore.queues = {};
+    staticStore.recentBotReplies = {};
+    staticStore.lastTopK = {};
+    staticStore.pendingHandoff = {};
+    for (const k of Object.keys(chatHistories)) delete chatHistories[k];
+    handoffLogs.length = 0;
+    return;
+  }
+  clearLocalThreadRuntime(threadId);
 }
 
 function getRequestSupabaseCfg(req) {
@@ -1244,6 +1250,55 @@ const server = http.createServer(async (req, res) => {
       resetState(String(parsed.threadId || '').trim());
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: true }));
+    });
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/sessions/delete') {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', async () => {
+      try {
+        const parsed = JSON.parse(body || '{}');
+        const rawTargets = Array.isArray(parsed.threadIds)
+          ? parsed.threadIds
+          : (parsed.threadId ? [parsed.threadId] : []);
+        const targets = Array.from(new Set(rawTargets.map((t) => String(t || '').trim()).filter(Boolean)));
+        if (targets.length === 0) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, error: 'Cần truyền ít nhất 1 threadId hợp lệ.' }));
+          return;
+        }
+        if (targets.length > 50) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, error: 'Tối đa xóa 50 phiên mỗi lần.' }));
+          return;
+        }
+
+        const includeRemote = Boolean(parsed.includeRemote);
+        const hdrCfg = getRequestSupabaseCfg(req);
+        const sbCfg = {
+          supabaseUrl: String(parsed.supabaseUrl || hdrCfg.supabaseUrl || '').trim(),
+          supabaseKey: String(parsed.supabaseKey || hdrCfg.supabaseKey || '').trim()
+        };
+
+        const deleted = [];
+        let deletedRemoteCount = 0;
+        const errors = [];
+        for (const tid of targets) {
+          clearLocalThreadRuntime(tid);
+          const r = await deleteConversationAsync(tid, { includeRemote, supabase: sbCfg });
+          if (r.deletedLocal || r.ok) deleted.push(tid);
+          if (r.deletedRemote) deletedRemoteCount += 1;
+          if (!r.ok && r.error) errors.push({ threadId: tid, error: r.error });
+        }
+
+        const status = (includeRemote && deletedRemoteCount === 0 && errors.length === targets.length) ? 502 : 200;
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: errors.length === 0, deleted, deletedRemoteCount, errors }));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: err.message }));
+      }
     });
     return;
   }

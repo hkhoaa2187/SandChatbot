@@ -26,13 +26,22 @@
     .lock-pill { font-size: 10.5px; background: rgba(255,255,255,.2); padding: 3px 8px; border-radius: 999px; font-weight: 600; }
     .sb-sub { font-size: 11.5px; opacity: .9; margin-top: 4px; }
     .sb-section-hd { padding: 10px 12px 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .sb-toolbar { display: flex; gap: 5px; padding: 0 10px 8px; }
     .sb-add-btn { border: none; background: #eff6ff; color: var(--zalo-blue); font-size: 10.5px; font-weight: 600; padding: 3px 7px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
     .sb-add-btn:hover { background: #dbeafe; }
+    .sb-toolbar .sb-add-btn { flex: 1; text-align: center; padding: 5px 6px; }
+    .sb-add-btn.danger { background: #fef2f2; color: #b91c1c; }
+    .sb-add-btn.danger:hover { background: #fee2e2; }
 
     .conv-list { overflow-y: auto; padding: 0 8px; max-height: 44%; }
     .conv-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; cursor: pointer; margin-bottom: 3px; transition: background .15s; }
     .conv-item:hover { background: #f3f4f6; }
     .conv-item.active { background: #e8f1ff; }
+    .conv-del-btn { width: 22px; height: 22px; border: none; border-radius: 6px; background: transparent; color: #94a3b8; font-size: 12px; font-weight: 700; cursor: pointer; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0.55; transition: all .15s; }
+    .conv-item:hover .conv-del-btn { opacity: 1; }
+    .conv-del-btn:hover { background: #fee2e2; color: #dc2626; opacity: 1; }
+    .sb-hidden-bar { padding: 5px 12px; font-size: 11px; color: #64748b; background: #f8fafc; border-top: 1px solid #f1f5f9; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .sb-hidden-bar button { border: none; background: transparent; color: var(--zalo-blue); font-size: 11px; font-weight: 600; cursor: pointer; padding: 0; text-decoration: underline; }
     .avatar { width: 38px; height: 38px; border-radius: 50%; background: var(--zalo-blue); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; flex-shrink: 0; position: relative; }
     .avatar.staff { background: #f97316; }
     .avatar .dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #fff; position: absolute; right: 0; bottom: 0; background: #10b981; }
@@ -172,13 +181,15 @@
     </div>
 
     <div class="sb-section-hd">
-      <span>Hội thoại giả lập</span>
-      <div style="display:flex; gap:5px;">
-        <button class="sb-add-btn" id="syncSbBtn" title="Tải hội thoại & tin nhắn từ Supabase" onclick="syncFromSupabase(true)">☁️ Supabase</button>
-        <button class="sb-add-btn" onclick="createCustomerSession()">+ Phiên mới</button>
-      </div>
+      <span>Hội thoại giả lập <span id="convCountBadge" style="font-weight:600;color:#64748b;"></span></span>
+    </div>
+    <div class="sb-toolbar">
+      <button class="sb-add-btn" id="syncSbBtn" title="Tải hội thoại & tin nhắn từ Supabase" onclick="syncFromSupabase(true)">☁️ Supabase</button>
+      <button class="sb-add-btn" onclick="createCustomerSession()">+ Phiên mới</button>
+      <button class="sb-add-btn danger" title="Xóa bớt hoặc dọn dẹp các phiên test" onclick="openBulkDeleteModal()">🗑️ Dọn phiên</button>
     </div>
     <div class="conv-list" id="convList"></div>
+    <div id="hiddenBar" class="sb-hidden-bar" style="display:none"></div>
 
     <div class="sb-section-hd">
       <span>Câu hỏi test nhanh</span>
@@ -306,6 +317,7 @@
       <button class="tool-btn" onclick="testEchoLoop()">Test Echo Loop</button>
       <button class="tool-btn ok" onclick="exportQaLogs()">📥 Xuất báo cáo QA (.json)</button>
       <button class="tool-btn danger" onclick="resetCurrentSession()">Reset phiên</button>
+      <button class="tool-btn danger" onclick="requestDeleteSession(activeId)">🗑️ Xóa phiên này</button>
     </div>
     <div class="drawer-body" id="debugBody">
       <div class="debug-card">
@@ -394,6 +406,15 @@
     </div>
   </div>
 
+  <!-- Delete Confirmation Modal -->
+  <div class="modal-backdrop" id="deleteModal" onclick="if(event.target===this)closeDeleteModal()">
+    <div class="modal">
+      <h2 id="delModalTitle">🗑️ Xóa phiên hội thoại</h2>
+      <p class="desc" id="delModalDesc"></p>
+      <div class="modal-ft" id="delModalActions" style="flex-wrap:wrap;"></div>
+    </div>
+  </div>
+
   <!-- Lightbox -->
   <div class="lightbox" id="lightbox" onclick="this.classList.remove('open')">
     <img id="lightboxImg" src="" alt="Phóng to" />
@@ -408,12 +429,60 @@
       { id: 'khach-test-2', name: 'Khách Test 2', messages: [{ role: 'sys', text: 'Phiên test thứ 2 (riêng biệt lịch sử & trạng thái Mute).', time: nowStr() }], muted: false, lastBotText: '', lastDebug: null }
     ]);
     let sessions = loadSavedSessions();
+    let hiddenThreadIds = loadHiddenThreads();
     let staffMessages = [{ role: 'sys', text: 'Đây là Nhóm Zalo Nội Bộ của Nhân Viên. Mọi ca SILENT_HANDOFF sẽ báo về đây, tuyệt đối không lọt sang khung chat khách.', time: nowStr() }];
     let staffUnread = 0;
     let activeId = sessions[0]?.id || 'khach-test-1';
-    let sessionSeq = Math.max(2, sessions.length);
     let pendingImg = null; // { dataUrl, base64, mimeType, name }
     let isSending = false;
+
+    function loadHiddenThreads() {
+      try {
+        const raw = JSON.parse(localStorage.getItem('sand_sim_hidden_threads_v1') || '[]');
+        return new Set(Array.isArray(raw) ? raw.map((x) => String(x || '').trim()).filter(Boolean) : []);
+      } catch {
+        return new Set();
+      }
+    }
+
+    function persistHiddenThreads() {
+      try {
+        localStorage.setItem('sand_sim_hidden_threads_v1', JSON.stringify(Array.from(hiddenThreadIds)));
+      } catch {}
+    }
+
+    function nextSessionNumber() {
+      let maxN = 0;
+      for (const s of sessions) {
+        const m = String(s.id || '').match(/^khach-test-(\d+)$/i);
+        if (m) maxN = Math.max(maxN, Number(m[1]) || 0);
+      }
+      for (const hid of hiddenThreadIds) {
+        const m = String(hid || '').match(/^khach-test-(\d+)$/i);
+        if (m) maxN = Math.max(maxN, Number(m[1]) || 0);
+      }
+      return Math.max(maxN + 1, sessions.length + 1);
+    }
+
+    function ensureAtLeastOneSession() {
+      if (sessions.length > 0) {
+        if (activeId !== STAFF_ID && !sessions.some((s) => s.id === activeId)) {
+          activeId = sessions[0].id;
+        }
+        return;
+      }
+      const n = nextSessionNumber();
+      const id = `khach-test-${n}`;
+      sessions.push({
+        id,
+        name: `Khách Test ${n}`,
+        messages: [{ role: 'sys', text: `Phiên ${id} mới tạo.`, time: nowStr() }],
+        muted: false,
+        lastBotText: '',
+        lastDebug: null
+      });
+      activeId = id;
+    }
 
     function loadSavedSessions() {
       try {
@@ -482,6 +551,8 @@
     function renderSidebar() {
       const wrap = document.getElementById('convList');
       wrap.innerHTML = '';
+      const countBadge = document.getElementById('convCountBadge');
+      if (countBadge) countBadge.textContent = `(${sessions.length})`;
 
       for (const s of sessions) {
         const last = (s.messages || [])[s.messages.length - 1];
@@ -497,7 +568,28 @@
             <div class="conv-name"><span>${escHtml(s.name || s.id)}${idHint}${remoteTag}</span></div>
             <div class="conv-prev">${escHtml((last?.text || (s.isRemote ? 'Bấm để tải tin nhắn từ Supabase' : '')).replace(/\n/g, ' ').slice(0, 42))}</div>
           </div>`;
+        const delBtn = document.createElement('button');
+        delBtn.className = 'conv-del-btn';
+        delBtn.title = 'Xóa phiên này';
+        delBtn.type = 'button';
+        delBtn.textContent = '✕';
+        delBtn.onclick = (e) => {
+          e.stopPropagation();
+          requestDeleteSession(s.id);
+        };
+        div.appendChild(delBtn);
         wrap.appendChild(div);
+      }
+
+      const hiddenBar = document.getElementById('hiddenBar');
+      if (hiddenBar) {
+        if (hiddenThreadIds.size > 0) {
+          hiddenBar.style.display = 'flex';
+          hiddenBar.innerHTML = `<span>Đang ẩn ${hiddenThreadIds.size} phiên Supabase</span><button type="button" onclick="unhideAllRemoteSessions()">Hiện lại</button>`;
+        } else {
+          hiddenBar.style.display = 'none';
+          hiddenBar.innerHTML = '';
+        }
       }
 
       const lastStaff = staffMessages[staffMessages.length - 1];
@@ -654,6 +746,7 @@
     }
 
     function renderAll() {
+      ensureAtLeastOneSession();
       persistSessions();
       renderSidebar();
       renderHeader();
@@ -672,11 +765,13 @@
     }
 
     function createCustomerSession() {
-      sessionSeq += 1;
-      const id = `khach-test-${sessionSeq}`;
+      const n = nextSessionNumber();
+      const id = `khach-test-${n}`;
+      hiddenThreadIds.delete(id);
+      persistHiddenThreads();
       sessions.push({
         id,
-        name: `Khách Test ${sessionSeq}`,
+        name: `Khách Test ${n}`,
         messages: [{ role: 'sys', text: `Phiên ${id} mới tạo.`, time: nowStr() }],
         muted: false,
         lastBotText: '',
@@ -684,6 +779,146 @@
       });
       activeId = id;
       renderAll();
+    }
+
+    function closeDeleteModal() {
+      document.getElementById('deleteModal').classList.remove('open');
+    }
+
+    function openDeleteModal({ title, desc, buttons }) {
+      document.getElementById('delModalTitle').textContent = title;
+      document.getElementById('delModalDesc').textContent = desc;
+      const actions = document.getElementById('delModalActions');
+      actions.innerHTML = '';
+      for (const b of buttons) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = b.cls || 'hdr-btn';
+        if (b.style) btn.style.cssText = b.style;
+        btn.textContent = b.label;
+        btn.onclick = () => {
+          closeDeleteModal();
+          if (typeof b.onClick === 'function') b.onClick();
+        };
+        actions.appendChild(btn);
+      }
+      document.getElementById('deleteModal').classList.add('open');
+    }
+
+    function requestDeleteSession(id) {
+      if (!id || id === STAFF_ID) return;
+      const s = sessions.find((x) => x.id === id);
+      if (!s) return;
+      if (!s.isRemote) {
+        deleteSessions([id], { includeRemote: false, hideRemoteLocally: false });
+        return;
+      }
+      openDeleteModal({
+        title: `🗑️ Xóa phiên "${s.name || s.id}"?`,
+        desc: `Phiên này đang đồng bộ từ Supabase (${s.id}). Chọn "Chỉ ẩn khỏi Simulator" để danh sách gọn hơn mà vẫn giữ dữ liệu trên Supabase, hoặc chọn xóa vĩnh viễn cả trên Supabase.`,
+        buttons: [
+          { label: 'Hủy', cls: 'hdr-btn' },
+          {
+            label: 'Chỉ ẩn khỏi Simulator (An toàn)',
+            cls: 'send-btn',
+            onClick: () => deleteSessions([id], { includeRemote: false, hideRemoteLocally: true })
+          },
+          {
+            label: 'Xóa vĩnh viễn cả trên Supabase',
+            cls: 'hdr-btn',
+            style: 'background:#fef2f2;border-color:#fca5a5;color:#b91c1c;',
+            onClick: () => deleteSessions([id], { includeRemote: true, hideRemoteLocally: false })
+          }
+        ]
+      });
+    }
+
+    function openBulkDeleteModal() {
+      const otherSessions = sessions.filter((s) => s.id !== activeId);
+      const remoteTestSessions = sessions.filter((s) => s.isRemote && /^(?:khach-test-|test-|http-|unit-|qa-)/i.test(String(s.id || '')));
+      if (otherSessions.length === 0 && remoteTestSessions.length === 0) {
+        openDeleteModal({
+          title: '🧹 Dọn danh sách phiên',
+          desc: 'Hiện chỉ còn 1 phiên duy nhất trong danh sách nên chưa cần dọn bớt.',
+          buttons: [{ label: 'Đóng', cls: 'send-btn' }]
+        });
+        return;
+      }
+      const buttons = [{ label: 'Hủy', cls: 'hdr-btn' }];
+      if (otherSessions.length > 0) {
+        buttons.push({
+          label: `Dọn ${otherSessions.length} phiên khác khỏi Simulator (An toàn)`,
+          cls: 'send-btn',
+          onClick: () => deleteSessions(otherSessions.map((s) => s.id), { includeRemote: false, hideRemoteLocally: true })
+        });
+      }
+      if (remoteTestSessions.length > 0) {
+        buttons.push({
+          label: `Xóa ${remoteTestSessions.length} phiên test trên Supabase`,
+          cls: 'hdr-btn',
+          style: 'background:#fef2f2;border-color:#fca5a5;color:#b91c1c;',
+          onClick: () => deleteSessions(remoteTestSessions.map((s) => s.id), { includeRemote: true, hideRemoteLocally: false })
+        });
+      }
+      openDeleteModal({
+        title: '🧹 Dọn bớt phiên hội thoại',
+        desc: 'Chọn dọn khỏi Simulator (giữ nguyên phiên đang mở và an toàn dữ liệu trên Supabase), hoặc chỉ xóa vĩnh viễn các phiên test (khach-test-*, test-*, http-*, unit-*, qa-*) khỏi Supabase.',
+        buttons
+      });
+    }
+
+    async function deleteSessions(ids, { includeRemote = false, hideRemoteLocally = true } = {}) {
+      const targetIds = Array.from(new Set((ids || []).map((x) => String(x || '').trim()).filter(Boolean)));
+      if (!targetIds.length) return;
+
+      const targetSet = new Set(targetIds);
+      const remoteIds = sessions.filter((s) => targetSet.has(s.id) && s.isRemote).map((s) => s.id);
+
+      try {
+        const res = await fetch('/api/sessions/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...sbHeaders() },
+          body: JSON.stringify({
+            threadIds: targetIds,
+            includeRemote: Boolean(includeRemote),
+            supabaseUrl: settings.supabaseUrl || '',
+            supabaseKey: settings.supabaseKey || ''
+          })
+        });
+        const j = await res.json().catch(() => ({}));
+        if (includeRemote && !res.ok) {
+          alert('Không xóa được trên Supabase: ' + (j.errors?.[0]?.error || j.error || 'Lỗi kết nối'));
+          return;
+        }
+      } catch (err) {
+        if (includeRemote) {
+          alert('Lỗi xóa phiên trên Supabase: ' + err.message);
+          return;
+        }
+      }
+
+      if (includeRemote) {
+        for (const id of targetIds) hiddenThreadIds.delete(id);
+      } else if (hideRemoteLocally) {
+        for (const id of remoteIds) hiddenThreadIds.add(id);
+      }
+      persistHiddenThreads();
+
+      sessions = sessions.filter((s) => !targetSet.has(s.id));
+      ensureAtLeastOneSession();
+      renderAll();
+      refreshHandoffs();
+
+      const nextActive = getActiveSession();
+      if (nextActive && nextActive.isRemote && !nextActive.messagesLoaded) {
+        loadRemoteMessages(nextActive.id);
+      }
+    }
+
+    function unhideAllRemoteSessions() {
+      hiddenThreadIds.clear();
+      persistHiddenThreads();
+      syncFromSupabase(true);
     }
 
     function toggleDrawer() {
@@ -984,7 +1219,10 @@
             return;
           }
           const remoteList = Array.isArray(d.items) ? d.items : [];
+          let addedOrUpdated = 0;
           for (const rc of remoteList) {
+            if (hiddenThreadIds.has(rc.threadId)) continue;
+            addedOrUpdated += 1;
             const existing = sessions.find((x) => x.id === rc.threadId);
             if (existing) {
               existing.name = rc.senderName || existing.name;
@@ -1004,11 +1242,15 @@
               });
             }
           }
-          if (remoteList.length > 0 && activeId && sessions.some((x) => x.id === activeId && x.isRemote)) {
+          const visibleRemote = remoteList.filter((rc) => !hiddenThreadIds.has(rc.threadId));
+          if (visibleRemote.length > 0 && activeId && sessions.some((x) => x.id === activeId && x.isRemote)) {
             await loadRemoteMessages(activeId);
-          } else if (interactive && remoteList.length > 0 && remoteList[0].source === 'supabase') {
-            activeId = remoteList[0].threadId;
+          } else if (interactive && visibleRemote.length > 0 && visibleRemote[0].source === 'supabase') {
+            activeId = visibleRemote[0].threadId;
             await loadRemoteMessages(activeId);
+          } else if (interactive && remoteList.length > 0 && addedOrUpdated === 0 && hiddenThreadIds.size > 0) {
+            const s = getActiveSession();
+            if (s) s.messages.push({ role: 'sys', text: `ℹ️ Toàn bộ ${hiddenThreadIds.size} phiên từ Supabase đang được ẩn trên Simulator. Bấm "Hiện lại" ở cột trái nếu muốn xem lại.`, time: nowStr() });
           }
         }
         await refreshHandoffs();

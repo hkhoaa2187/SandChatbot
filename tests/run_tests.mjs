@@ -736,6 +736,41 @@ try {
     assert.equal(repaired[1].role, 'model');
     clearMemory(turnTid);
     console.log('[PASS] 46. appendMessageTurn & historical out-of-order turn repair');
+
+    // 47. Session deletion endpoint (POST /api/sessions/delete), safety guards & simulator delete UI
+    const delTid = 'http-del-test-47';
+    await postChat(delTid, 'có bà ba đỏ không');
+    const rMsgBefore = await fetch(`${BASE_URL}/api/messages?threadId=${encodeURIComponent(delTid)}&limit=10`);
+    const jMsgBefore = await rMsgBefore.json();
+    assert.ok(Array.isArray(jMsgBefore.items) && jMsgBefore.items.length >= 2, 'Expected saved turns before delete');
+
+    const rDel = await fetch(`${BASE_URL}/api/sessions/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threadId: delTid, includeRemote: false })
+    });
+    assert.equal(rDel.status, 200);
+    const jDel = await rDel.json();
+    assert.equal(jDel.ok, true);
+    assert.deepEqual(jDel.deleted, [delTid]);
+
+    const rMsgAfter = await fetch(`${BASE_URL}/api/messages?threadId=${encodeURIComponent(delTid)}&limit=10`);
+    const jMsgAfter = await rMsgAfter.json();
+    assert.equal(jMsgAfter.items.length, 0, 'Expected messages cleared after delete');
+
+    const rGuard = await fetch(`${BASE_URL}/api/sessions/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threadId: '', includeRemote: true })
+    });
+    assert.equal(rGuard.status, 400, 'Empty threadId delete must be rejected with HTTP 400');
+
+    const simHtml47 = fs.readFileSync(path.join(WORKSPACE, 'zalo_simulator.html'), 'utf8');
+    assert.ok(
+      simHtml47.includes('requestDeleteSession') && simHtml47.includes('openBulkDeleteModal') && simHtml47.includes('deleteModal'),
+      'Simulator UI missing session delete controls'
+    );
+    console.log('[PASS] 47. Session deletion endpoint, empty-ID safety guard & simulator delete UI');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

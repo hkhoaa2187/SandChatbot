@@ -235,7 +235,7 @@ function generateMockAiOutput(userText, preJson, { hasUserImage, mockPhotoType, 
     const header = preJson.priceRange ? `dạ mẫu bên em giá thuê từ ${preJson.priceRange} nha bạn:` : 'dạ bên em có mấy mẫu phù hợp nè bạn:';
     const lines = top4.map((p, i) => `${i + 1}. ${p.sn || makeShortName(p.n)} — ${p.gp || makeShortPrice(p)}`);
     const moreHint = preJson.hasMore ? ', hoặc nhắn "xem thêm" để xem tiếp nha' : ' nha';
-    const linkTail = browseUrl ? ` (${browseUrl})` : '';
+    const linkTail = browseUrl ? `\nXem thêm toàn bộ mẫu tại: ${browseUrl}` : '';
     return JSON.stringify({
       message: `${header}\n${lines.join('\n')}\nưng mẫu nào nhắn số 1-${imgs.length} em gửi link chi tiết${moreHint}${linkTail}`,
       image_urls: imgs

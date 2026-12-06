@@ -771,6 +771,46 @@ try {
       'Simulator UI missing session delete controls'
     );
     console.log('[PASS] 47. Session deletion endpoint, empty-ID safety guard & simulator delete UI');
+
+    // 48. URL formatting & linkify() trailing-punctuation safety across RAG_TOP5, PAGINATION_NEXT & PRODUCT_URL_LOOKUP
+    const jUrlTop = await postChat('http-url-48', 'áo dài đỏ');
+    assert.equal(jUrlTop.status, 'replied');
+    assert.ok(!/https?:\/\/[^\s]*\)/.test(jUrlTop.replyText), `Trailing ")" glued to URL in RAG_TOP5: ${jUrlTop.replyText}`);
+    const jUrlNext = await postChat('http-url-48', 'xem thêm');
+    assert.ok(!/https?:\/\/[^\s]*\)/.test(jUrlNext.replyText), `Trailing ")" glued to URL in PAGINATION_NEXT: ${jUrlNext.replyText}`);
+    const jUrlProd = await postChat('http-url-48', 'https://sandoutfit.com/products/tbn0401-ba-ba-nhung-kim-sa-do');
+    assert.ok(!/https?:\/\/[^\s]+[,.)](?:\s|$)/.test(jUrlProd.replyText), `Trailing punctuation glued to URL in PRODUCT_URL_LOOKUP: ${jUrlProd.replyText}`);
+    const linkifyMatch = simHtml47.match(/function linkify\(s\) \{[\s\S]*?\n    \}/);
+    assert.ok(linkifyMatch, 'Missing linkify() in zalo_simulator.html');
+    const linkifyFn = new Function(`${linkifyMatch[0]}; return linkify;`)();
+    const linked = linkifyFn('xem (https://sandoutfit.com/collections/cho-thue-ao-dai), nha!');
+    assert.ok(linked.includes('href="https://sandoutfit.com/collections/cho-thue-ao-dai"') && linked.includes('</a>), nha!'), `linkify() failed to strip trailing punctuation: ${linked}`);
+    console.log('[PASS] 48. Zero trailing punctuation on URLs across chat & linkify()');
+
+    // 49. General main-garment price range & misfiled-accessory / "áo dài tay" guards
+    const rAoDaiRed = runPrefilter('áo dài đỏ', 'unit-ao-dai-price');
+    const aoDaiMin = parseInt((rAoDaiRed.priceRange.match(/^(\d+)k/) || [])[1] || '0', 10);
+    assert.ok(aoDaiMin >= 50, `Expected Áo Dài min price >= 50k (excluding mấn/xếp 15k-35k), got: ${rAoDaiRed.priceRange}`);
+    assert.ok(!rAoDaiRed.topProducts.some((p) => /\báo\s+dài\s+tay\b/i.test(p.n)), 'Misclassified "Áo Dài Tay" shirt as Áo Dài');
+    assert.ok(!rAoDaiRed.topProducts.some((p) => /^DMA\d+/i.test(p.sku || '')), 'Misclassified accessory DMA leaked into Áo Dài results');
+    const rVietPhucRed = runPrefilter('việt phục đỏ', 'unit-vp-price');
+    const vpMin = parseInt((rVietPhucRed.priceRange.match(/^(\d+)k/) || [])[1] || '0', 10);
+    assert.ok(vpMin >= 100, `Expected Việt Phục min price >= 100k, got: ${rVietPhucRed.priceRange}`);
+    console.log(`[PASS] 49. General main-garment price range (áo dài đỏ: ${rAoDaiRed.priceRange}, việt phục đỏ: ${rVietPhucRed.priceRange})`);
+
+    // 50. General Vietnamese diacritic compatibility on unseen homograph pairs & general audience detection
+    const rMu = runPrefilter('áo dài có mũ không', 'unit-homograph-1');
+    assert.ok(!rMu.detectedKeywords.types.includes('múa'), 'Accented "mũ" falsely matched "múa"');
+    assert.ok(!rMu.detectedKeywords.types.includes('cổ trang'), 'Accented "có" falsely matched "cổ"');
+    const rTuThanRange = runPrefilter('từ 100k đến 200k có tứ thân không', 'unit-homograph-2');
+    assert.deepEqual(rTuThanRange.detectedKeywords.colors, [], 'Accented "đến" falsely matched "đen"');
+    const rNong = runPrefilter('mặc đi tiệc tối không bị nóng', 'unit-homograph-3');
+    assert.ok(!rNong.detectedKeywords.types.includes('nón'), '"nóng" falsely matched "nón"');
+    const rCouple = runPrefilter('shop có đồ cặp đôi không', 'unit-general-audience');
+    assert.equal(rCouple.queryMode, 'GENERAL_CATEGORY', 'Expected generalized audience query to route to GENERAL_CATEGORY');
+    const rUnaccAoDai = runPrefilter('ao dai do', 'unit-unaccented');
+    assert.ok(rUnaccAoDai.detectedKeywords.types.includes('áo dài') && rUnaccAoDai.detectedKeywords.colors.includes('đỏ'));
+    console.log('[PASS] 50. General Vietnamese diacritic compatibility & general audience routing');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

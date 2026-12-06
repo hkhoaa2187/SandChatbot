@@ -536,7 +536,15 @@
     function linkify(s) {
       return String(s || '')
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+        .replace(/(https?:\/\/[^\s<]+)/g, (raw) => {
+          let url = raw;
+          let trail = '';
+          while (/[),.;!?\]"']$/.test(url)) {
+            trail = url.slice(-1) + trail;
+            url = url.slice(0, -1);
+          }
+          return `<a href="${url}" target="_blank" rel="noopener">${url}</a>${trail}`;
+        });
     }
 
     function openLightbox(src) {

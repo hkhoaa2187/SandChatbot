@@ -563,18 +563,8 @@
           bubble.appendChild(grid);
         }
 
-        if (Array.isArray(m.topKButtons) && m.topKButtons.length) {
-          const btns = document.createElement('div');
-          btns.className = 'topk-btns';
-          for (const b of m.topKButtons) {
-            const btn = document.createElement('button');
-            btn.className = 'topk-btn';
-            btn.textContent = b.label;
-            btn.onclick = () => quickAsk(String(b.text || b.num));
-            btns.appendChild(btn);
-          }
-          bubble.appendChild(btns);
-        }
+        // Ẩn các nút chọn nhanh (topKButtons) để giao diện giả lập giống hệt Zalo cá nhân thật
+        // (khách tự gõ số 1-4 hoặc "xem thêm" vào ô nhập tin nhắn).
 
         if (m.reopenThreadId) {
           const rbtn = document.createElement('button');

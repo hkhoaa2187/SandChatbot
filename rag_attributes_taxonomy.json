@@ -344,13 +344,10 @@
       "hồng phấn",
       "hồng nhạt",
       "trắng kem",
-      "trắng",
       "đen",
       "xanh",
       "vàng",
       "hồng",
-      "tím",
-      "cam",
       "nâu",
       "xám",
       "nude",
@@ -361,7 +358,10 @@
       "be",
       "kem",
       "bạc",
-      "ghi"
+      "ghi",
+      "tím",
+      "cam",
+      "trắng"
     ],
     "color_collections": {
       "trắng": "https://sandoutfit.com/collections/outfit-mau-trang",

@@ -18,7 +18,7 @@ Hệ thống chatbot tư vấn cho thuê trang phục **Sand Outfit** (`sandoutf
 ## 1. Cấu trúc thư mục
 
 - [test_local.mjs](./test_local.mjs) + [zalo_simulator.html](./zalo_simulator.html): Web giả lập Zalo × AI chạy local (`Node.js` thuần, không cần `npm install`), có **Tra Kho SP**, trạng thái **Visual AI**, **Xuất báo cáo QA (.json)**.
-- [tests/run_tests.mjs](./tests/run_tests.mjs): Bộ kiểm thử tự động 33 kịch bản (`node --no-warnings tests/run_tests.mjs`).
+- [tests/run_tests.mjs](./tests/run_tests.mjs): Bộ kiểm thử tự động 40 kịch bản (`node --no-warnings tests/run_tests.mjs`).
 - [visual_search.py](./visual_search.py) + [sandoutfit_visual_embeddings.npz](./sandoutfit_visual_embeddings.npz): Dịch vụ tìm kiếm hình ảnh đa góc bằng `MobileNetV2 + HSV48 + dHash`.
 - [sync_catalog.py](./sync_catalog.py) + [build_visual_index.py](./build_visual_index.py): Công cụ đồng bộ 100% kho đồ & ảnh mới từ `sandoutfit.com`.
 - [sandoutfit_zalo_chatbot.json](./sandoutfit_zalo_chatbot.json): Workflow n8n 33 nodes sẵn sàng import chạy Zalo thật (đã tích hợp sẵn đồng bộ Supabase 2 chiều khi cấu hình biến môi trường).
@@ -39,7 +39,7 @@ Hệ thống chatbot tư vấn cho thuê trang phục **Sand Outfit** (`sandoutf
   ```bash
   chmod +x start_test.sh && ./start_test.sh
   ```
-- **Chạy bộ kiểm thử tự động 33 kịch bản:**
+- **Chạy bộ kiểm thử tự động 40 kịch bản:**
   ```bash
   node --no-warnings tests/run_tests.mjs
   ```

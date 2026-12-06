@@ -9,7 +9,7 @@
 - **Windows:** Nhấp đúp [start_test.bat](./start_test.bat).
 - **macOS / Linux:** Chạy `chmod +x start_test.sh && ./start_test.sh` (hoặc `node --no-warnings test_local.mjs`).
 - Mở trình duyệt tới `http://127.0.0.1:3456`.
-- Muốn chạy bộ test tự động toàn hệ thống: `node --no-warnings tests/run_tests.mjs` (33 kịch bản).
+- Muốn chạy bộ test tự động toàn hệ thống: `node --no-warnings tests/run_tests.mjs` (40 kịch bản).
 
 ---
 

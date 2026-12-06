@@ -576,6 +576,91 @@ try {
     const staffNodeCode = getNode('Soạn thông báo nhân viên').parameters.jsCode;
     assert.ok(readNodeCode.includes('sand_conversations') && tachNodeCode.includes('sand_messages') && staffNodeCode.includes('sand_handoffs'));
     console.log('[PASS] 33. supabase_schema.sql idempotent migration & n8n bidirectional Supabase hooks');
+
+    // 34. "từ 100k đến 200k có áo dài không" -> NO false "đen" color, proper range filter
+    const rDen = runPrefilter('từ 100k đến 200k có áo dài không', 't-edge34');
+    assert.deepEqual(rDen.detectedKeywords.colors, [], `Expected no color from "đến", got: ${rDen.detectedKeywords.colors}`);
+    assert.equal(rDen.detectedKeywords.priceFilter.minP, 100);
+    assert.equal(rDen.detectedKeywords.priceFilter.maxP, 200);
+    assert.ok(rDen.matchedCount >= 100);
+    console.log(`[PASS] 34. "từ 100k đến 200k có áo dài không" -> no false đen color (${rDen.matchedCount} SP)`);
+
+    // 35. "xuất hóa đơn đỏ vat tính sao" -> POLICY_OR_CHAT, no false "đỏ", answers VAT 5%
+    const jVatRed = await postChat('http-edge35', 'xuất hóa đơn đỏ vat tính sao');
+    assert.equal(jVatRed.status, 'replied');
+    assert.equal(jVatRed.debug.queryMode, 'POLICY_OR_CHAT');
+    assert.deepEqual(jVatRed.debug.detectedKeywords.colors, []);
+    assert.ok(jVatRed.replyText.toLowerCase().includes('hóa đơn') || jVatRed.replyText.toLowerCase().includes('vat'));
+    console.log('[PASS] 35. "xuất hóa đơn đỏ vat tính sao" -> POLICY_OR_CHAT (no false đỏ color)');
+
+    // 36. Policy false-positive guards: "giấy tờ" (!giày), "quận 1" (!quần), "đặt cọc bao nhiêu %" (!handoff)
+    const jCollateral = await postChat('http-edge36a', 'thế chân giấy tờ gì ạ');
+    assert.equal(jCollateral.status, 'replied');
+    assert.equal(jCollateral.debug.queryMode, 'POLICY_OR_CHAT');
+    assert.ok(jCollateral.replyText.includes('cccd') || jCollateral.replyText.includes('thế chân'));
+
+    const jShipHcm = await postChat('http-edge36b', 'giao qua quận 1 hết nhiêu');
+    assert.equal(jShipHcm.status, 'replied');
+    assert.equal(jShipHcm.debug.queryMode, 'POLICY_OR_CHAT');
+    assert.ok(jShipHcm.replyText.includes('grab') || jShipHcm.replyText.includes('nội thành'));
+
+    const jDep = await postChat('http-edge36c', 'đặt cọc bao nhiêu % vậy shop');
+    assert.equal(jDep.status, 'replied');
+    assert.equal(jDep.debug.queryMode, 'POLICY_OR_CHAT');
+    assert.ok(jDep.replyText.includes('50%'));
+    console.log('[PASS] 36. Policy guards (giấy tờ !giày, quận 1 !quần, đặt cọc bao nhiêu % !handoff)');
+
+    // 37. Standalone currency "áo dài 150.000đ" & Active product price follow-up "bộ này giá bao nhiêu"
+    const rDotVnd = runPrefilter('áo dài 150.000đ', 't-edge37');
+    assert.equal(rDotVnd.queryMode, 'RAG_TOP5');
+    assert.equal(rDotVnd.detectedKeywords.priceFilter.minP, 110);
+    assert.equal(rDotVnd.detectedKeywords.priceFilter.maxP, 190);
+    await postChat('http-edge37b', 'có bà ba đỏ không');
+    await postChat('http-edge37b', '1');
+    const jActivePrice = await postChat('http-edge37b', 'bộ này giá bao nhiêu');
+    assert.equal(jActivePrice.status, 'replied');
+    assert.equal(jActivePrice.debug.fastPathType, 'ACTIVE_PRODUCT_FOLLOWUP');
+    assert.ok(jActivePrice.replyText.includes('150k'));
+    console.log('[PASS] 37. Standalone currency "150.000đ" & active product price follow-up');
+
+    // 38. Deterministic FORCE_HANDOFF: "ship hà nội được không shop" & "đặt may 12 bộ bà ba"
+    const jShipHn = await postChat('http-edge38a', 'ship hà nội được không shop');
+    assert.equal(jShipHn.status, 'silent_handoff');
+    assert.equal(jShipHn.debug.fastPathType, 'FORCE_HANDOFF');
+    const jMay12 = await postChat('http-edge38b', 'mình muốn đặt may 12 bộ bà ba');
+    assert.equal(jMay12.status, 'silent_handoff');
+    assert.equal(jMay12.debug.fastPathType, 'FORCE_HANDOFF');
+    console.log('[PASS] 38. Deterministic FORCE_HANDOFF (provincial shipping & tailoring >=10)');
+
+    // 39. "khăn rằn nam bộ" (!gender nam) & unknown product URL fallback
+    const rKhanRan = runPrefilter('khăn rằn nam bộ', 't-edge39');
+    assert.deepEqual(rKhanRan.detectedKeywords.genders, []);
+    assert.ok(rKhanRan.matchedCount >= 1 && rKhanRan.matchedCount <= 50, `Expected targeted khăn rằn matches, got ${rKhanRan.matchedCount}`);
+    const jUnknownUrl = await postChat('http-edge39b', 'https://sandoutfit.com/products/khong-ton-tai-slug-ao');
+    assert.equal(jUnknownUrl.status, 'replied');
+    assert.equal(jUnknownUrl.debug.fastPathType, 'PRODUCT_URL_NOT_FOUND');
+    assert.equal(jUnknownUrl.imageUrls.length, 0);
+    console.log('[PASS] 39. "khăn rằn nam bộ" (!male gender) & unknown product URL fallback');
+
+    // 40. Full code syntax audit (33 n8n nodes + simulator HTML JS) & zero-crash boundary inputs
+    for (const nd of wf.nodes) {
+      if (nd.type === 'n8n-nodes-base.code' && nd.parameters?.jsCode) {
+        if (nd.name === 'Đọc File Sản Phẩm Clean' || nd.name === 'Gộp mô tả ảnh vào chatInput') {
+          new Function(`return (async () => { ${nd.parameters.jsCode}\n })`);
+        } else {
+          new Function('require', '$input', '$', '$getWorkflowStaticData', '$json', 'process', nd.parameters.jsCode);
+        }
+      }
+    }
+    const simHtml = fs.readFileSync(path.join(WORKSPACE, 'zalo_simulator.html'), 'utf8');
+    const simScript = simHtml.match(/<script>([\s\S]*?)<\/script>/)?.[1] || '';
+    assert.ok(simScript.length > 5000);
+    new Function(simScript);
+    for (const blank of ['   ', '❤️❤️❤️', 'so sánh mẫu 1 và 5']) {
+      const rB = runPrefilter(blank, 't-blank');
+      assert.equal(rB.queryMode, 'POLICY_OR_CHAT');
+    }
+    console.log('[PASS] 40. All 33 n8n nodes + simulator HTML script syntax valid & boundary inputs safe');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

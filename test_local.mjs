@@ -182,13 +182,14 @@ function buildSystemPrompt(systemPromptExpr, preJson) {
 
 function generateMockAiOutput(userText, preJson, { hasUserImage, mockPhotoType, visionIsSandOutfit, visionIsOutfit } = {}) {
   const t = String(userText || '').toLowerCase();
+  const isDepositOrCollateralPolicy = /(?:đặt\s+cọc\s+bao\s+nhiêu|cọc\s+bao\s+nhiêu|cọc\s+mấy\s+phần\s+trăm|quy\s+định\s+(?:đặt\s+)?cọc|thế\s+chân\s+(?:gì|như\s+thế\s+nào|bao\s+nhiêu))/i.test(t);
   const handoffPatterns = [
     /(?:còn\s+đồ|còn\s+hàng|còn\s+không|check\s+kho|tồn\s+kho|còn\s+lịch|lịch\s+trống|giữ\s+đồ|đặt\s+cọc|chốt\s+đơn)/i,
-    /(?:ship\s+tỉnh|giao\s+tỉnh|đi\s+tỉnh|khiếu\s+nại|chiết\s+khấu|offer)/i,
+    /(?:ship\s+(?:tỉnh|đi\s+tỉnh|hà\s+nội|đà\s+nẵng|cần\s+thơ|hải\s+phòng|nha\s+trang|đà\s+lạt|vũng\s+tàu|bình\s+dương|đồng\s+nai)|giao\s+(?:tỉnh|hà\s+nội|đà\s+nẵng)|khiếu\s+nại|chiết\s+khấu|offer)/i,
     /(?:may\s+đo|đặt\s+may|mua\s+sỉ|mua\s+đứt).*?(?:1[0-9]|[2-9]\d|\d{3,})\s*(?:bộ|cái|chiếc)/i,
     /(?:1[0-9]|[2-9]\d|\d{3,})\s*(?:bộ|cái|chiếc).*?(?:may\s+đo|đặt\s+may|mua\s+sỉ|mua\s+đứt)/i
   ];
-  if (handoffPatterns.some((re) => re.test(t))) {
+  if (!isDepositOrCollateralPolicy && handoffPatterns.some((re) => re.test(t))) {
     return 'SILENT_HANDOFF';
   }
 
@@ -246,6 +247,13 @@ function generateMockAiOutput(userText, preJson, { hasUserImage, mockPhotoType, 
     });
   }
 
+  if (mode === 'SPECIFIC_EXACT' && top4.length === 0) {
+    return JSON.stringify({
+      message: 'dạ mã này hiện em chưa thấy trong kho trên web ạ, bạn kiểm tra lại mã hoặc gửi ảnh/tên mẫu để em tìm giúp bạn nha',
+      image_urls: []
+    });
+  }
+
   if (/địa chỉ|ở đâu|chỗ nào|đường nào/i.test(t)) {
     return JSON.stringify({
       message: 'dạ shop ở 195/9 nguyễn văn thương, bình thạnh, tp.hcm ạ, mở cửa 9h00 - 20h00 mỗi ngày từ thứ 2 tới chủ nhật nha bạn',
@@ -258,15 +266,33 @@ function generateMockAiOutput(userText, preJson, { hasUserImage, mockPhotoType, 
       image_urls: []
     });
   }
-  if (/thuê|cọc|thế chân|giấy tờ|bao nhiêu ngày/i.test(t)) {
+  if (/phụ thu|trễ\s*\d*\s*ngày|quá\s*hạn/i.test(t)) {
     return JSON.stringify({
-      message: 'dạ bên em cho thuê tối đa 3 ngày tính theo ngày lấy ạ, đặt trước cọc 50% và khi lấy thanh toán phần còn lại kèm thế chân cccd/gplx hoặc tiền mặt nha',
+      message: 'dạ thuê tiêu chuẩn 3 ngày tính theo ngày lấy ạ, từ ngày thứ 4 trở đi bên em phụ thu thêm 30%/ngày trên giá thuê nha bạn',
+      image_urls: []
+    });
+  }
+  if (/đổi\s*size|giặt\s*ủi|tự\s*giặt/i.test(t)) {
+    return JSON.stringify({
+      message: 'dạ bên em hỗ trợ đổi size miễn phí và miễn phí giặt ủi luôn ạ (khách mặc xong gửi lại đồ, không cần tự giặt đâu nha)',
+      image_urls: []
+    });
+  }
+  if (/giao\s+qua|giao\s+hàng|phí\s+ship|ship\s+(?:quận|nội\s+thành|hcm|sài\s+gòn)|nội\s+thành/i.test(t)) {
+    return JSON.stringify({
+      message: 'dạ trong nội thành tp.hcm shop có giao hỏa tốc bằng grab/ahamove theo phí app thực tế nha bạn, bạn nhắn địa chỉ & mẫu để bên em đặt giao ạ',
       image_urls: []
     });
   }
   if (/vat|hóa đơn/i.test(t)) {
     return JSON.stringify({
-      message: 'dạ xuất hóa đơn khách cho shop xin các thông tin sau: mã số thuế công ty và email nhận hóa đơn. Shop sẽ gửi hóa đơn nháp trước, bạn xác nhận rồi kế toán cho ký hóa đơn và gửi email cho khách ạ.',
+      message: 'dạ xuất hóa đơn (VAT 5%) khách cho shop xin mã số thuế công ty và email nhận hóa đơn ạ. Shop gửi hóa đơn nháp trước, bạn xác nhận rồi kế toán ký gửi email cho khách nha.',
+      image_urls: []
+    });
+  }
+  if (/thuê|cọc|thế chân|giấy tờ|bao nhiêu ngày/i.test(t)) {
+    return JSON.stringify({
+      message: 'dạ bên em cho thuê tối đa 3 ngày tính theo ngày lấy ạ, đặt trước cọc 50% và khi lấy thanh toán phần còn lại kèm thế chân cccd/gplx hoặc tiền mặt nha',
       image_urls: []
     });
   }

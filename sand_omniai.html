@@ -923,9 +923,18 @@
     }
     function applyPageDropdown() {
       selectedPageIds = new Set(draftSelectedPageIds);
+      const selectedChannels = [...new Set(SHOP_PAGES.filter((p) => selectedPageIds.has(p.id)).map((p) => p.channel))];
+      const chSelect = document.getElementById('newSessionChannelSelect');
+      if (chSelect && selectedChannels.length === 1) {
+        chSelect.value = selectedChannels[0];
+      }
+      const visible = getVisibleSessions();
+      if (activeId !== STAFF_ID && !visible.some((s) => s.id === activeId)) {
+        activeId = visible[0] ? visible[0].id : null;
+      }
       updatePagePickerSummary();
       closePageDropdown();
-      renderSidebar();
+      renderAll();
     }
     function updatePagePickerSummary() {
       const el = document.getElementById('pagePickerSummary');
@@ -971,19 +980,21 @@
     }
 
     /* === SIDEBAR & CONVERSATIONS === */
-    function isChannelAllowedByPicker(channel) {
+    function isSessionAllowedByPicker(s) {
       if (selectedPageIds.size === 0 || selectedPageIds.size === SHOP_PAGES.length) return true;
-      return SHOP_PAGES.some((p) => selectedPageIds.has(p.id) && p.channel === channel);
+      const ch = s.channel || 'zalo_oa';
+      if (s.pageLabel) {
+        const exactPage = SHOP_PAGES.find((p) => p.name === s.pageLabel);
+        if (exactPage) return selectedPageIds.has(exactPage.id);
+      }
+      return SHOP_PAGES.some((p) => selectedPageIds.has(p.id) && p.channel === ch);
     }
 
-    function renderSidebar() {
-      const wrap = document.getElementById('convList');
-      wrap.innerHTML = '';
+    function getVisibleSessions() {
       const q = (document.getElementById('convSearchInput')?.value || '').trim().toLowerCase();
       const lblFilter = document.getElementById('labelFilterSelect')?.value || '';
-
-      const visibleSessions = sessions.filter((s) => {
-        if (!isChannelAllowedByPicker(s.channel || 'zalo_oa')) return false;
+      return sessions.filter((s) => {
+        if (!isSessionAllowedByPicker(s)) return false;
         const tags = sessionTags[s.id] || [];
         if (lblFilter === '__bot_on' && s.muted) return false;
         if (lblFilter === '__muted' && !s.muted) return false;
@@ -994,8 +1005,14 @@
         }
         return true;
       });
+    }
 
-      document.getElementById('navConvCount').textContent = String(sessions.length);
+    function renderSidebar() {
+      const wrap = document.getElementById('convList');
+      wrap.innerHTML = '';
+      const visibleSessions = getVisibleSessions();
+
+      document.getElementById('navConvCount').textContent = String(visibleSessions.length);
 
       for (const s of visibleSessions) {
         const ch = s.channel || 'zalo_oa';
@@ -1069,9 +1086,21 @@
         composer.style.display = 'none';
         return;
       }
-      composer.style.display = 'block';
       const s = getActiveSession();
-      if (!s) return;
+      if (!s || !isSessionAllowedByPicker(s)) {
+        const pickedPages = SHOP_PAGES.filter((p) => selectedPageIds.has(p.id));
+        const pickedCh = pickedPages.length === 1 ? pickedPages[0].channel : (pickedPages[0]?.channel || 'zalo_oa');
+        const pmEmpty = PLATFORM_META[pickedCh] || PLATFORM_META.zalo_oa;
+        badge.className = `plat-badge plat-${pickedCh}`;
+        badge.textContent = pickedPages.length > 0 && pickedPages.length < SHOP_PAGES.length ? pmEmpty.badge : 'ALL';
+        document.getElementById('chatTitle').textContent = 'Chưa có hội thoại nào thuộc kênh đang lọc';
+        document.getElementById('chatSub').textContent = pickedPages.length === 1 ? pickedPages[0].name : 'Chọn trang ở góc trên hoặc bấm + Phiên mới';
+        pill.className = 'bot-pill on';
+        pill.textContent = 'Kênh trống';
+        composer.style.display = 'none';
+        return;
+      }
+      composer.style.display = 'block';
       const ch = s.channel || 'zalo_oa';
       const pm = PLATFORM_META[ch] || PLATFORM_META.zalo_oa;
       badge.className = `plat-badge plat-${ch}`;
@@ -1085,7 +1114,20 @@
     function renderMessages() {
       const stream = document.getElementById('chatStream');
       stream.innerHTML = '';
-      const list = activeId === STAFF_ID ? staffMessages : (getActiveSession()?.messages || []);
+      const activeSess = getActiveSession();
+      if (activeId !== STAFF_ID && (!activeSess || !isSessionAllowedByPicker(activeSess))) {
+        stream.innerHTML = `
+          <div style="margin:auto;text-align:center;max-width:420px;background:#fff;border:1px solid var(--border);border-radius:12px;padding:20px;">
+            <div style="font-size:15px;font-weight:700;margin-bottom:6px;">Chưa có hội thoại nào bên nền tảng đang chọn</div>
+            <div style="font-size:12.5px;color:var(--muted);line-height:1.5;margin-bottom:14px;">Bạn đang lọc theo nền tảng/trang riêng. Bấm tạo phiên mới cho kênh này hoặc qua tab Kết nối Kênh để bắn thử Webhook giả lập.</div>
+            <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+              <button class="btn-md primary" onclick="createCustomerSession()">+ Tạo phiên cho kênh này</button>
+              <button class="btn-md" onclick="switchTab('channels')">🔌 Qua tab Kết nối Kênh</button>
+            </div>
+          </div>`;
+        return;
+      }
+      const list = activeId === STAFF_ID ? staffMessages : (activeSess?.messages || []);
       for (const m of list) {
         const row = document.createElement('div');
         row.className = `msg-row ${m.role || 'sys'}`;
@@ -1131,7 +1173,7 @@
 
     function renderRightPanel() {
       const s = getActiveSession();
-      if (activeId === STAFF_ID || !s) {
+      if (activeId === STAFF_ID) {
         document.getElementById('infoName').textContent = 'Nhóm Nhân Viên';
         document.getElementById('infoChannel').textContent = 'Nội bộ';
         document.getElementById('infoPageLabel').textContent = 'STAFF_GROUP_LOCAL';
@@ -1140,6 +1182,19 @@
         document.getElementById('infoLinkPolicy').textContent = 'Không giới hạn';
         document.getElementById('sessionTagChips').innerHTML = '';
         document.getElementById('debugPre').textContent = 'Chọn 1 hội thoại khách để xem RAG & Outbound Inspector.';
+        return;
+      }
+      if (!s || !isSessionAllowedByPicker(s)) {
+        document.getElementById('infoName').textContent = '—';
+        document.getElementById('infoChannel').textContent = 'Đang lọc theo trang/nền tảng';
+        document.getElementById('infoPageLabel').textContent = '—';
+        document.getElementById('infoThreadId').textContent = '—';
+        document.getElementById('infoMuted').textContent = '—';
+        document.getElementById('infoLinkPolicy').textContent = '—';
+        document.getElementById('sessionTagChips').innerHTML = '';
+        const bar = document.getElementById('composerTagBar');
+        if (bar) bar.innerHTML = '';
+        document.getElementById('debugPre').textContent = 'Kênh đang chọn chưa có hội thoại.';
         return;
       }
       const ch = s.channel || 'zalo_oa';
@@ -1202,7 +1257,7 @@
       const prefix = { facebook: 'fb', zalo_oa: 'zoa', zalo_personal: 'zlp', tiktok: 'tt', shopee: 'shp', website: 'web' }[ch] || 'zoa';
       const num = sessions.length + 1;
       const id = `${prefix}_sim_${Date.now().toString(36)}_${num}`;
-      const pg = SHOP_PAGES.find((p) => p.channel === ch);
+      const pg = SHOP_PAGES.find((p) => selectedPageIds.has(p.id) && p.channel === ch) || SHOP_PAGES.find((p) => p.channel === ch);
       sessions.unshift({
         id,
         name: `Khách ${pm.badge} #${num}`,

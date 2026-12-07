@@ -178,3 +178,45 @@ Thanh **16 nhãn màu** nằm ngay dưới khung chat của tab **`💬 Hội th
 | Shopee bị cảnh báo / khóa vì **link ngoài** | Gửi `https://sandoutfit.com/...` qua chat Shopee | Đảm bảo kênh Shopee luôn chạy qua `connectors/shopee.mjs` (`allowExternalLinks: false`) |
 | Widget Website báo **lỗi CORS** | Trình duyệt chặn gọi từ `sandoutfit.com` sang domain bot | Đặt `SAND_WIDGET_ALLOWED_ORIGIN=https://sandoutfit.com` hoặc kiểm tra `OPTIONS /api/v1/chat` |
 | Khách nhắn mà **bot im lặng** | Phiên đang bị Auto-Mute 12h hoặc `SILENT_HANDOFF` | Kiểm tra huy hiệu trạng thái trên header; bấm **`/bot on`** khi nhân viên xong việc |
+
+---
+
+## 6. Đề xuất Mở rộng Database Supabase cho Đa kênh *(Chờ chủ shop quyết định)*
+
+### Trạng thái hiện tại (Chưa đụng vào Supabase thật)
+- Hiện tại hệ thống đã lưu được tên kênh (`channel`) và tên trang (`pageLabel`) bên trong cột JSONB `query_context` của bảng `sand_conversations` và `meta` của `sand_messages`, nên **chạy ổn định ngay trên schema Supabase cũ mà chưa cần chạy thêm SQL**.
+- Tuy nhiên, nếu shop quyết định **dùng Sand OmniAI lâu dài thay thế Sapo** và muốn lọc hội thoại/báo cáo từng nền tảng + đồng bộ **bộ 16 nhãn màu** giữa nhiều máy tính của nhân viên, shop có thể xem xét chạy thêm đoạn SQL idempotent dưới đây trong **Supabase Dashboard → SQL Editor** *(tuyệt đối không xóa hay mất dữ liệu cũ)*:
+
+```sql
+-- 1. Thêm cột nền tảng, trang và bộ nhãn màu cho bảng hội thoại
+alter table public.sand_conversations add column if not exists channel text not null default 'zalo_oa';
+alter table public.sand_conversations add column if not exists page_id text default '';
+alter table public.sand_conversations add column if not exists page_label text default '';
+alter table public.sand_conversations add column if not exists tags jsonb not null default '[]'::jsonb;
+
+create index if not exists idx_sand_conversations_channel_updated
+  on public.sand_conversations (channel, updated_at desc);
+
+-- 2. Thêm cột kênh nguồn cho lịch sử tin nhắn & phiếu bàn giao nhân viên
+alter table public.sand_messages add column if not exists channel text not null default 'zalo_oa';
+alter table public.sand_messages add column if not exists page_id text default '';
+
+alter table public.sand_handoffs add column if not exists channel text not null default 'zalo_oa';
+alter table public.sand_handoffs add column if not exists page_id text default '';
+alter table public.sand_handoffs add column if not exists page_label text default '';
+
+-- 3. View thống kê số lượng tin nhắn & khách theo từng nền tảng mỗi ngày
+create or replace view public.v_sand_channel_metrics as
+select
+  date_trunc('day', created_at)::date as day,
+  channel,
+  count(*) filter (where role = 'user') as customer_messages,
+  count(*) filter (where role = 'model') as bot_replies,
+  count(distinct thread_id) as unique_customers
+from public.sand_messages
+group by 1, 2
+order by 1 desc, 2 asc;
+```
+
+> **Ghi chú:** Khi nào bên shop đồng ý triển khai phần DB này trên Supabase thật, kỹ thuật sẽ cập nhật đồng bộ sang [supabase_schema.sql](supabase_schema.sql) và [memory_store.mjs](memory_store.mjs) (có kèm cơ chế fallback an toàn).
+

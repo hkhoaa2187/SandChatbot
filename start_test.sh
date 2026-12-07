@@ -3,7 +3,7 @@ set -e
 cd "$(dirname "$0")"
 
 echo "==================================================="
-echo "  SAND OUTFIT - ZALO x AI SIMULATOR (LOCAL ONLY)"
+echo "  SAND OMNIAI - OMNICHANNEL HUB SIMULATOR (NO N8N)"
 echo "==================================================="
 echo "Dang khoi dong tai: http://127.0.0.1:3456"
 echo "Nhan Ctrl+C de dung."

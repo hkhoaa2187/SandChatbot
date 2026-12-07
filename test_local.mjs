@@ -2,14 +2,12 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
   appendMessage,
   appendMessageTurn,
   getRecentMessages,
   upsertConversationState,
-  getConversationState,
   getConversationStateAsync,
   recordHandoff,
   listHandoffs,
@@ -22,8 +20,22 @@ import {
   getMemoryStatus,
   testSupabaseConnection
 } from './memory_store.mjs';
+import {
+  VISION_PROMPT,
+  checkMuteAndEcho,
+  runPrefilter,
+  parseAndSanitizeReply,
+  mutePermanently,
+  buildStaffNotice,
+  buildAgentSystemPrompt,
+  shortName as makeShortName,
+  shortPrice as makeShortPrice,
+  toFullImageUrl,
+  toFullProductUrl,
+  stripDiacriticsForSearch
+} from './core_engine.mjs';
+import { CONNECTORS, PLATFORM_LIST, getConnector, getChannelPolicy } from './connectors/index.mjs';
 
-const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -46,7 +58,6 @@ function loadDotEnv(fileName) {
 const localEnv = { ...loadDotEnv('.env'), ...loadDotEnv('.env.local') };
 const ENV_GEMINI_KEY = String(process.env.GEMINI_API_KEY || localEnv.GEMINI_API_KEY || '').trim();
 const ENV_GEMINI_MODEL = String(process.env.GEMINI_MODEL || localEnv.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
-const ENV_N8N_WEBHOOK = String(process.env.N8N_CHAT_WEBHOOK_URL || localEnv.N8N_CHAT_WEBHOOK_URL || 'http://localhost:5678/webhook/sandoutfit-local-chat-test/chat').trim();
 const SKIP_ENV_SB = process.env.SAND_SKIP_DOTENV_SUPABASE === '1';
 const ENV_SUPABASE_URL = SKIP_ENV_SB ? '' : String(process.env.SUPABASE_URL || localEnv.SUPABASE_URL || '').trim();
 const ENV_SUPABASE_KEY = SKIP_ENV_SB ? '' : String(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || localEnv.SUPABASE_SERVICE_ROLE_KEY || localEnv.SUPABASE_ANON_KEY || '').trim();
@@ -56,8 +67,7 @@ const VISUAL_URL = String(process.env.VISUAL_SEARCH_URL || 'http://127.0.0.1:345
 const VISUAL_INDEX_PATH = path.join(__dirname, 'sandoutfit_visual_embeddings.npz');
 const VISUAL_SCRIPT_PATH = path.join(__dirname, 'visual_search.py');
 const STATE_FILE = path.join(__dirname, 'bot_state_local_test.json');
-const HTML_PATH = path.join(__dirname, 'zalo_simulator.html');
-const WORKFLOW_PATH = path.join(__dirname, 'sandoutfit_zalo_chatbot.json');
+const HTML_PATH = path.join(__dirname, 'sand_omniai.html');
 const SKILL_PATH = path.join(__dirname, 'skill.md');
 const COMPANY_PATH = path.join(__dirname, 'data_company.md');
 const RAG_INDEX_PATH = path.join(__dirname, 'sandoutfit_rag_index.json');
@@ -68,21 +78,11 @@ const COLLECTIONS_PATH = path.join(__dirname, 'collections_map.json');
 const TAXONOMY_PATH = path.join(__dirname, 'rag_attributes_taxonomy.json');
 
 let cachedArtifacts = null;
-function loadWorkflowArtifacts() {
+function loadKnowledgeCatalog() {
   if (cachedArtifacts) return cachedArtifacts;
-  const wf = JSON.parse(fs.readFileSync(WORKFLOW_PATH, 'utf8'));
-  const getNode = (name) => wf.nodes.find((n) => n.name === name);
   const prodPath = fs.existsSync(RAG_INDEX_PATH) ? RAG_INDEX_PATH : CLEAN_PRODUCTS_PATH;
   const ragTaxonomy = fs.existsSync(TAXONOMY_PATH) ? JSON.parse(fs.readFileSync(TAXONOMY_PATH, 'utf8')) : {};
   cachedArtifacts = {
-    wf,
-    muteCode: getNode('Kiểm tra Mute & Lệnh /bot on').parameters.jsCode,
-    prefilterCode: getNode('Lọc Sản Phẩm Thông Minh (Pre-filter)').parameters.jsCode,
-    parseReplyCode: getNode('Tách ảnh sản phẩm').parameters.jsCode,
-    mutePermCode: getNode('Khóa bot vĩnh viễn (Mute)').parameters.jsCode,
-    staffNoticeCode: getNode('Soạn thông báo nhân viên').parameters.jsCode,
-    visionPrompt: getNode('Gemini Vision (Phân tích ảnh)').parameters.text,
-    systemPromptExpr: getNode('AI Agent (Sand Outfit)').parameters.options.systemMessage,
     skillMd: fs.readFileSync(SKILL_PATH, 'utf8').trim(),
     dataCompanyMd: fs.readFileSync(COMPANY_PATH, 'utf8').trim(),
     productsList: JSON.parse(fs.readFileSync(prodPath, 'utf8')),
@@ -96,97 +96,6 @@ const staticStore = { mutedThreads: {}, queues: {}, recentBotReplies: {}, lastTo
 const chatHistories = {};
 const handoffLogs = [];
 const simulatorMetrics = { totalTurns: 0, fastPath: 0, visualExact: 0, nonOutfitBlocked: 0, handoffs: 0 };
-
-function makeShortName(rawName, maxLen = 40) {
-  let s = String(rawName || '').normalize('NFC').trim();
-  if (!s) return 'Mẫu Sand Outfit';
-  const isSet = /outfit\s+(?:phối\s+sẵn|cặp)/i.test(s);
-  s = s.replace(/^OUTFIT\s+(?:PHỐI\s+SẴN|CẶP)\s*(?:[-–:]\s*)?\(?/i, '').replace(/\)\s*$/, '').trim();
-  s = s.replace(/^[A-Z]{2,5}\d{3,5}[A-Z]?\s*[-–:]?\s*/i, '').replace(/^[-–:(\s]+/, '').trim();
-  s = s.replace(/\s*\(kèm[^)]*\)/gi, '').replace(/\s*phối\s*\)/gi, '').replace(/\s*phối\s*$/i, '').trim();
-  s = s.replace(/\s+/g, ' ');
-  if (isSet && s.length < maxLen - 6) s += ' (Set)';
-  if (s.length > maxLen) {
-    const cut = s.slice(0, maxLen).replace(/\s+\S*$/, '').trim();
-    s = cut || s.slice(0, maxLen);
-  }
-  const stripped = s.replace(/\s*\([^)]*$/, '').trim();
-  if (stripped.length >= 6) s = stripped;
-  else s = s.replace(/\(/g, '').trim();
-  s = s.replace(/\s*[-–,/]\s*$/, '').trim();
-  return s || 'Mẫu Sand Outfit';
-}
-
-function makeShortPrice(p) {
-  if (p && typeof p.p === 'number' && p.p > 0) {
-    if (p.p_max && p.p_max > p.p && (p.p_max <= p.p * 15 || String(p.g || '').includes('|'))) return `${p.p}k (set ${p.p_max}k)`;
-    return `${p.p}k`;
-  }
-  if (p && typeof p.buy === 'number' && p.buy > 0) {
-    return `bán ${p.buy}k`;
-  }
-  const m = String(p?.g || '').match(/(\d+)\s*k\b/i);
-  return m ? `${m[1]}k` : 'liên hệ';
-}
-
-function toFullImageUrl(imgPath) {
-  const s = String(imgPath || '').trim();
-  if (!s) return '';
-  if (/^https?:\/\//i.test(s)) return s;
-  return `https://cdn.hstatic.net/products/200000774833/${s.replace(/^\/+/, '')}`;
-}
-
-function toFullProductUrl(u) {
-  const s = String(u || '').trim();
-  if (!s) return 'https://sandoutfit.com';
-  if (/^https?:\/\//i.test(s)) return s;
-  return `https://sandoutfit.com/products/${s.replace(/^\/+/, '')}`;
-}
-
-function stripDiacriticsForSearch(s) {
-  return String(s || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .toLowerCase();
-}
-
-function runN8nCode(rawCode, { items, nodeMap = {}, envOverrides = {} }) {
-  const patchedCode = rawCode.replaceAll('/home/node/.n8n/bot_state.json', STATE_FILE.replace(/\\/g, '/'));
-  const mergedOverrides = { SAND_SIMULATOR_MANAGES_SUPABASE: '1', ...envOverrides };
-  const savedEnv = {};
-  for (const [k, v] of Object.entries(mergedOverrides)) {
-    savedEnv[k] = process.env[k];
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  }
-  try {
-    const fn = new Function('require', '$input', '$', '$getWorkflowStaticData', '$json', 'process', patchedCode);
-    const $input = { all: () => items, first: () => items[0] };
-    const $ = (name) => ({
-      first: () => ({ json: nodeMap[name] ?? {} }),
-      item: { json: nodeMap[name] ?? {} }
-    });
-    const $getWorkflowStaticData = () => staticStore;
-    const $json = items[0]?.json || {};
-    return fn(require, $input, $, $getWorkflowStaticData, $json, process);
-  } finally {
-    for (const [k, v] of Object.entries(savedEnv)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  }
-}
-
-function buildSystemPrompt(systemPromptExpr, preJson) {
-  let expr = systemPromptExpr.trim();
-  if (expr.startsWith('={{') && expr.endsWith('}}')) {
-    expr = expr.slice(3, -2).trim();
-  }
-  const fn = new Function('$json', `return (${expr});`);
-  return fn(preJson);
-}
 
 function generateMockAiOutput(userText, preJson, { hasUserImage, mockPhotoType, visionIsSandOutfit, visionIsOutfit } = {}) {
   const t = String(userText || '').toLowerCase();
@@ -519,28 +428,6 @@ async function callGeminiLive({ apiKey, model, systemPrompt, history, userText }
   return { text: text.trim(), usedModel };
 }
 
-async function callN8nChatTrigger(webhookUrl, { chatInput, sessionId }) {
-  let u;
-  try {
-    u = new URL(webhookUrl);
-  } catch {
-    throw new Error('URL webhook n8n không hợp lệ');
-  }
-  if (!['localhost', '127.0.0.1'].includes(u.hostname)) {
-    throw new Error('Chỉ cho phép kết nối webhook n8n chạy cục bộ (localhost / 127.0.0.1)');
-  }
-  const resp = await fetch(u.toString(), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'sendMessage', chatInput, sessionId })
-  });
-  const txt = await resp.text();
-  if (!resp.ok) throw new Error(`n8n HTTP ${resp.status}: ${txt.slice(0, 150)}`);
-  let data = null;
-  try { data = JSON.parse(txt); } catch {}
-  return String(data?.output || data?.text || data?.message || txt).trim();
-}
-
 function readStateSafe() {
   try {
     if (fs.existsSync(STATE_FILE)) return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
@@ -606,68 +493,48 @@ async function queryVisualSearch(imageBase64, topK = 8) {
 }
 
 async function handleTurn(payload) {
-  const artifacts = loadWorkflowArtifacts();
+  const artifacts = loadKnowledgeCatalog();
+  const channel = String(payload.channel || 'zalo_oa').trim().toLowerCase();
+  const pageLabel = String(payload.pageLabel || '').trim();
+  const connector = getConnector(channel);
+  const channelPolicy = getChannelPolicy(channel);
   const threadId = String(payload.threadId || 'khach-test-1').trim();
+  const rawUserId = String(payload.rawUserId || threadId).trim();
   const senderName = String(payload.senderName || 'Khách Test').trim();
   const rawUserText = String(payload.text || '').trim();
   const isSelf = Boolean(payload.isSelf);
   const staffThreadId = String(payload.staffThreadId ?? 'STAFF_GROUP_LOCAL').trim();
   const imageBase64 = String(payload.imageBase64 || '').trim();
   const imageMimeType = String(payload.imageMimeType || 'image/jpeg').trim();
-  const hasUserImage = Boolean(imageBase64);
+  const hasUserImage = Boolean(imageBase64 || payload.hasUserImage);
   const mockPhotoType = String(payload.mockPhotoType || 'sand_outfit');
 
   const requestedEngine = String(payload.engine || (payload.apiKey || ENV_GEMINI_KEY ? 'gemini' : 'mock')).toLowerCase();
   const apiKey = requestedEngine === 'gemini' ? String(payload.apiKey || ENV_GEMINI_KEY || '').trim() : '';
   const model = String(payload.model || ENV_GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
-  const n8nWebhookUrl = String(payload.n8nWebhookUrl || ENV_N8N_WEBHOOK).trim();
 
-  // 1. Kiểm tra Mute & Lệnh /bot on + Chống Echo
-  const zaloEvent = {
-    message: {
-      threadId,
-      isSelf,
-      type: 0,
-      data: {
-        content: hasUserImage ? { title: rawUserText, href: 'local://uploaded-image' } : rawUserText,
-        dName: senderName,
-        uidFrom: threadId
-      }
-    }
-  };
+  // 1. Kiểm tra Mute & Lệnh /bot on + Chống Echo (thuần Node.js)
+  const gate = checkMuteAndEcho(
+    { threadId, text: rawUserText, hasUserImage, isSelf },
+    { stateFile: STATE_FILE, staticStore, allowedThreads: [] }
+  );
 
-  const gateOut = runN8nCode(artifacts.muteCode, {
-    items: [{ json: zaloEvent }],
-    envOverrides: { TEST_ALLOWED_THREAD_IDS: '' }
-  });
-
-  if (!gateOut || gateOut.length === 0) {
+  if (!gate.allowed) {
     return {
       status: isSelf ? 'blocked_self_or_cmd' : 'blocked_muted',
+      channel,
+      pageLabel,
       replyText: '',
       imageUrls: [],
       topKButtons: [],
+      outboundPayload: null,
       staffNotice: null,
       state: readStateSafe(),
-      debug: { gate: 'BLOCKED (Echo / Lệnh / Đang Mute)' }
+      debug: { gate: `BLOCKED (${gate.reason})`, channel }
     };
   }
 
-  // 2. Nếu chạy chế độ n8n bridge
-  if (requestedEngine === 'n8n') {
-    const replyText = await callN8nChatTrigger(n8nWebhookUrl, { chatInput: rawUserText, sessionId: threadId });
-    return {
-      status: 'replied',
-      replyText,
-      imageUrls: [],
-      topKButtons: [],
-      staffNotice: null,
-      state: readStateSafe(),
-      debug: { aiEngine: `n8n Chat Trigger (${n8nWebhookUrl})` }
-    };
-  }
-
-  // 3. Nếu có ảnh gửi kèm: chạy song song Gemini Vision (nếu bật) + Vector Visual Search cục bộ
+  // 2. Nếu có ảnh gửi kèm: chạy song song Gemini Vision (nếu bật) + Vector Visual Search cục bộ
   simulatorMetrics.totalTurns += 1;
   let chatInputForFlow = rawUserText;
   let visionKeywords = '';
@@ -680,14 +547,14 @@ async function handleTurn(payload) {
   let vs = null;
   let visualSearchInfo = null;
 
-  if (hasUserImage) {
+  if (imageBase64) {
     const shouldRunVs = (requestedEngine !== 'mock' || mockPhotoType !== 'external');
     const [visRes, vsRes] = await Promise.all([
       (requestedEngine === 'gemini' && apiKey)
         ? callGeminiVision({
             apiKey,
             model,
-            visionPrompt: artifacts.visionPrompt,
+            visionPrompt: VISION_PROMPT,
             base64: imageBase64,
             mimeType: imageMimeType
           }).catch((err) => ({ __error: err.message }))
@@ -738,31 +605,29 @@ async function handleTurn(payload) {
   };
   const savedMemory = await getConversationStateAsync(threadId, { supabase: supabaseCfg });
 
-  // 4. Chạy Pre-filter RAG (bao gồm Non-Outfit Gate, Smart Intake, Chọn 1-4, Xem thêm, Tương tự từ Trí nhớ, Visual Search merge)
-  const preOut = runN8nCode(artifacts.prefilterCode, {
-    items: [{
-      json: {
-        threadId,
-        chatInput: chatInputForFlow,
-        rawUserText,
-        visionKeywords,
-        visionIsOutfit,
-        visionImageType,
-        visionIsSandOutfit,
-        visionSummary,
-        visualSearchRes: (visionIsOutfit && vs) ? vs : null,
-        savedMemory,
-        senderName,
-        hasUserImage,
-        skillMd: artifacts.skillMd,
-        dataCompanyMd: artifacts.dataCompanyMd,
-        productsList: artifacts.productsList,
-        collectionsMap: artifacts.collectionsMap,
-        ragTaxonomy: artifacts.ragTaxonomy
-      }
-    }]
-  });
-  const preJson = preOut[0].json;
+  // 3. Chạy Pre-filter RAG (bao gồm Non-Outfit Gate, Smart Intake, Chọn 1-4, Xem thêm, Tương tự từ Trí nhớ, Visual Search merge)
+  const preJson = runPrefilter(
+    {
+      threadId,
+      chatInput: chatInputForFlow,
+      rawUserText,
+      visionKeywords,
+      visionIsOutfit,
+      visionImageType,
+      visionIsSandOutfit,
+      visionSummary,
+      visualSearchRes: (visionIsOutfit && vs) ? vs : null,
+      savedMemory,
+      senderName,
+      hasUserImage: Boolean(imageBase64),
+      skillMd: artifacts.skillMd,
+      dataCompanyMd: artifacts.dataCompanyMd,
+      productsList: artifacts.productsList,
+      collectionsMap: artifacts.collectionsMap,
+      ragTaxonomy: artifacts.ragTaxonomy
+    },
+    { stateFile: STATE_FILE, staticStore }
+  );
 
   // 4b. Đối chiếu ảnh trực tiếp (Visual Re-ranking) nếu khách gửi ảnh trang phục thật & có Gemini Key (khi Vector Search chưa chắc 100%)
   let visualMatch = null;
@@ -866,7 +731,7 @@ async function handleTurn(payload) {
     aiRaw = preJson.fastPathOutput;
     aiEngine = `Fast-Path (${preJson.fastPathType}) — 0 token AI`;
   } else if (requestedEngine === 'gemini' && apiKey) {
-    const systemPrompt = buildSystemPrompt(artifacts.systemPromptExpr, preJson);
+    const systemPrompt = buildAgentSystemPrompt(preJson, channelPolicy);
     try {
       const gemOut = await callGeminiLive({ apiKey, model, systemPrompt, history, userText: chatInputForFlow });
       aiRaw = gemOut.text;
@@ -876,11 +741,11 @@ async function handleTurn(payload) {
         : `Live Gemini (${resolvedModel})`;
     } catch (err) {
       geminiError = err.message;
-      aiRaw = generateMockAiOutput(rawUserText, preJson, { hasUserImage, mockPhotoType, visionIsSandOutfit, visionIsOutfit });
+      aiRaw = generateMockAiOutput(rawUserText, preJson, { hasUserImage: Boolean(imageBase64), mockPhotoType, visionIsSandOutfit, visionIsOutfit });
       aiEngine = `Mock Fallback (Lỗi Gemini: ${err.message})`;
     }
   } else {
-    aiRaw = generateMockAiOutput(rawUserText, preJson, { hasUserImage, mockPhotoType, visionIsSandOutfit, visionIsOutfit });
+    aiRaw = generateMockAiOutput(rawUserText, preJson, { hasUserImage: Boolean(imageBase64), mockPhotoType, visionIsSandOutfit, visionIsOutfit });
     aiEngine = requestedEngine === 'gemini' && !apiKey
       ? 'Mock RAG (Chưa nhập Gemini Key)'
       : 'Offline RAG Engine';
@@ -899,25 +764,27 @@ async function handleTurn(payload) {
   // 6. Kiểm tra SILENT_HANDOFF
   if (aiRaw.includes('SILENT_HANDOFF')) {
     simulatorMetrics.handoffs += 1;
-    runN8nCode(artifacts.mutePermCode, {
-      items: [{ json: { output: aiRaw } }],
-      nodeMap: { 'Có phải lượt cuối?': { threadId, senderName, chatInput: chatInputForFlow } }
-    });
-    const staffOut = runN8nCode(artifacts.staffNoticeCode, {
-      items: [{ json: {} }],
-      nodeMap: { 'Có phải lượt cuối?': { threadId, senderName, chatInput: chatInputForFlow } },
-      envOverrides: { STAFF_ZALO_THREAD_ID: staffThreadId, STAFF_ZALO_MSG_TYPE: '1' }
+    mutePermanently({ threadId, senderName, chatInput: chatInputForFlow, stateFile: STATE_FILE, staticStore });
+    const staffNotice = buildStaffNotice({
+      threadId,
+      senderName,
+      chatInput: chatInputForFlow,
+      channel,
+      pageLabel,
+      staffThreadId,
+      msgType: 1,
+      stateFile: STATE_FILE
     });
     const sampleSum = activeAnchor ? `${activeAnchor.sku || ''} ${activeAnchor.sn || activeAnchor.n || ''} (${activeAnchor.gp || ''})`.trim() : '';
-    appendMessage(threadId, 'user', chatInputForFlow, { supabase: supabaseCfg });
-    appendMessage(threadId, 'system', 'SILENT_HANDOFF', { meta: { reason: preJson.fastPathType || preJson.queryMode }, supabase: supabaseCfg });
+    appendMessage(threadId, 'user', chatInputForFlow, { meta: { channel, pageLabel }, supabase: supabaseCfg });
+    appendMessage(threadId, 'system', 'SILENT_HANDOFF', { meta: { channel, pageLabel, reason: preJson.fastPathType || preJson.queryMode }, supabase: supabaseCfg });
     upsertConversationState(threadId, {
       senderName,
       activeSku: activeAnchor?.sku || '',
       activeProduct: activeAnchor,
       lastResults: sessEntry.allItems || savedMemory?.lastResults || [],
       pageOffset: sessEntry.offset || 0,
-      queryContext: sessEntry.queryContext || {},
+      queryContext: { ...(sessEntry.queryContext || {}), channel, pageLabel },
       pendingHandoff: null,
       mutedInfo: staticStore.mutedThreads?.[threadId] || { reason: 'silent_handoff' }
     }, { supabase: supabaseCfg });
@@ -930,6 +797,7 @@ async function handleTurn(payload) {
     });
     handoffLogs.unshift({
       ts: new Date().toISOString(),
+      channel,
       threadId,
       senderName,
       text: rawUserText || '(Ảnh)',
@@ -938,12 +806,16 @@ async function handleTurn(payload) {
     if (handoffLogs.length > 30) handoffLogs.length = 30;
     return {
       status: 'silent_handoff',
+      channel,
+      pageLabel,
       replyText: '',
       imageUrls: [],
       topKButtons: [],
-      staffNotice: staffOut[0]?.json || {},
+      outboundPayload: null,
+      staffNotice,
       state: readStateSafe(),
       debug: {
+        channel,
         aiEngine,
         resolvedModel,
         memoryBackend: memBackend,
@@ -952,33 +824,39 @@ async function handleTurn(payload) {
         fastPathType: preJson.fastPathType || null,
         matchedCount: preJson.matchedCount,
         priceRange: preJson.priceRange,
-        visionIsOutfit: hasUserImage ? visionIsOutfit : undefined,
-        visionIsSandOutfit: hasUserImage ? visionIsSandOutfit : undefined,
+        visionIsOutfit: imageBase64 ? visionIsOutfit : undefined,
+        visionIsSandOutfit: imageBase64 ? visionIsSandOutfit : undefined,
         visionResult,
         detectedKeywords: preJson.detectedKeywords
       }
     };
   }
 
-  // 7. Parse trả lời & ghi nhận Echo Guard
-  const parsedOut = runN8nCode(artifacts.parseReplyCode, {
-    items: [{ json: { threadId, replyText: aiRaw } }],
-    nodeMap: {
-      'Lọc Sản Phẩm Thông Minh (Pre-filter)': preJson,
-      'Zalo Message Trigger': zaloEvent,
-      'Chuẩn hóa tin nhắn': { threadId }
-    }
+  // 7. Parse trả lời, áp dụng luật từng kênh (Shopee không link ngoài) & ghi nhận Echo Guard
+  const reply = parseAndSanitizeReply({
+    rawReply: aiRaw,
+    preJson,
+    threadId,
+    msgType: 0,
+    stateFile: STATE_FILE,
+    staticStore,
+    channelPolicy
   });
-  const reply = parsedOut[0].json;
   const replyImgs = reply.image_urls || [];
+  const outboundPayload = connector
+    ? connector.formatOutbound(reply.replyText, replyImgs, {
+        rawUserId,
+        conversationId: payload.conversationId || rawUserId
+      })
+    : null;
 
   // Save persistent user + model turns in deterministic order & active conversation context into SQLite / Supabase
-  const storedUserText = hasUserImage
+  const storedUserText = imageBase64
     ? (rawUserText ? `${rawUserText}\n📷 [Ảnh khách gửi]` : '📷 [Ảnh khách gửi]')
     : (rawUserText || chatInputForFlow);
   appendMessageTurn(threadId, storedUserText, reply.replyText, {
     modelImages: replyImgs,
-    meta: { queryMode: preJson.queryMode, fastPathType: preJson.fastPathType || null },
+    meta: { channel, pageLabel, queryMode: preJson.queryMode, fastPathType: preJson.fastPathType || null },
     supabase: supabaseCfg
   });
   upsertConversationState(threadId, {
@@ -989,6 +867,8 @@ async function handleTurn(payload) {
     pageOffset: sessEntry.offset || 0,
     queryContext: {
       ...(sessEntry.queryContext || {}),
+      channel,
+      pageLabel,
       browseUrl: sessEntry.browseUrl || preJson.browseUrl || '',
       priceRange: sessEntry.priceRange || preJson.priceRange || ''
     },
@@ -1010,13 +890,18 @@ async function handleTurn(payload) {
 
   return {
     status: 'replied',
+    channel,
+    pageLabel,
     replyText: reply.replyText,
-    imageUrls: reply.image_urls || [],
+    imageUrls: replyImgs,
     topKButtons,
     quickActions: reply.quickActions || [],
+    outboundPayload,
     staffNotice: null,
     state: readStateSafe(),
     debug: {
+      channel,
+      channelPolicy,
       aiEngine,
       resolvedModel,
       memoryBackend: memBackend,
@@ -1080,35 +965,56 @@ function getRequestSupabaseCfg(req) {
   return { supabaseUrl, supabaseKey };
 }
 
+function readRawBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 10 * 1024 * 1024) {
+        reject(new Error('Payload too large'));
+      }
+    });
+    req.on('end', () => resolve(body));
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, statusCode, payload) {
+  res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(payload));
+}
+
 const server = http.createServer(async (req, res) => {
   const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
   const pathname = reqUrl.pathname;
   const reqSupabase = getRequestSupabaseCfg(req);
 
-  if (req.method === 'GET' && pathname === '/') {
+  if (req.method === 'GET' && (pathname === '/' || pathname === '/zalo_simulator.html' || pathname === '/sand_omniai.html')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(fs.readFileSync(HTML_PATH, 'utf8'));
     return;
   }
   if (req.method === 'GET' && pathname === '/api/info') {
-    const artifacts = loadWorkflowArtifacts();
+    const artifacts = loadKnowledgeCatalog();
     const memInfo = getMemoryStatus(reqSupabase);
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({
+    sendJson(res, 200, {
       productsCount: artifacts.productsList.length,
       collectionsCount: artifacts.collectionsMap.length,
       hasEnvGeminiKey: Boolean(ENV_GEMINI_KEY),
       hasEnvSupabase: Boolean(reqSupabase.supabaseUrl && reqSupabase.supabaseKey),
       memory: memInfo,
       defaultModel: ENV_GEMINI_MODEL,
-      n8nWebhookUrl: ENV_N8N_WEBHOOK,
+      architecture: 'Sand OmniAI (Pure Node.js, Zero n8n)',
+      noN8n: true,
+      simulatorOnly: true,
+      channelsCount: PLATFORM_LIST.length,
       metrics: simulatorMetrics,
       handoffLogs: listHandoffs(15)
-    }));
+    });
     return;
   }
   if (req.method === 'GET' && pathname === '/api/health') {
-    const artifacts = loadWorkflowArtifacts();
+    const artifacts = loadKnowledgeCatalog();
     const memInfo = getMemoryStatus(reqSupabase);
     let vsOk = false;
     let vsCount = 0;
@@ -1120,10 +1026,11 @@ const server = http.createServer(async (req, res) => {
         vsCount = Number(d?.count || d?.products || 0);
       }
     } catch {}
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({
+    sendJson(res, 200, {
       ok: true,
       port: PORT,
+      noN8n: true,
+      channelsCount: PLATFORM_LIST.length,
       uptimeSec: Math.round(process.uptime()),
       visualSearch: { url: VISUAL_URL, ok: vsOk, indexedCount: vsCount },
       memory: {
@@ -1135,7 +1042,198 @@ const server = http.createServer(async (req, res) => {
       },
       catalog: { productsCount: artifacts.productsList.length, collectionsCount: artifacts.collectionsMap.length },
       metrics: simulatorMetrics
+    });
+    return;
+  }
+  if (req.method === 'GET' && pathname === '/api/channels') {
+    const hostHdr = req.headers.host || `127.0.0.1:${PORT}`;
+    const baseUrl = `http://${hostHdr}`;
+    const channels = PLATFORM_LIST.map((m) => ({
+      ...m,
+      webhookUrl: `${baseUrl}${m.webhookPath}`
     }));
+    sendJson(res, 200, {
+      ok: true,
+      simulatorOnly: true,
+      noN8n: true,
+      baseUrl,
+      channels,
+      websiteEmbedSnippet: CONNECTORS.website.buildEmbedSnippet(baseUrl)
+    });
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/channels/validate') {
+    try {
+      const raw = await readRawBody(req);
+      const parsed = JSON.parse(raw || '{}');
+      const connector = getConnector(parsed.channel);
+      if (!connector) {
+        sendJson(res, 404, { ok: false, error: `Không tìm thấy connector cho kênh: ${parsed.channel}` });
+        return;
+      }
+      const validation = connector.validateConfig(parsed.config || {});
+      if (parsed.channel === 'zalo_oa' && parsed.testRefresh && validation.ok) {
+        validation.oauthRefreshCheck = await connector.refreshZaloOaToken({
+          appId: parsed.config?.appId,
+          appSecret: parsed.config?.appSecret,
+          refreshToken: parsed.config?.refreshToken,
+          dryRun: true
+        });
+      }
+      sendJson(res, 200, validation);
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err.message });
+    }
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/channels/simulate') {
+    try {
+      const raw = await readRawBody(req);
+      const parsed = JSON.parse(raw || '{}');
+      const channel = String(parsed.channel || 'zalo_oa').trim().toLowerCase();
+      const connector = getConnector(channel);
+      if (!connector) {
+        sendJson(res, 404, { ok: false, error: `Kênh không hợp lệ: ${channel}` });
+        return;
+      }
+      const incomingPayload = connector.buildSimulatedWebhookPayload({
+        threadId: parsed.threadId,
+        senderName: parsed.senderName,
+        text: parsed.text,
+        isStaffEcho: Boolean(parsed.isStaffEcho)
+      });
+      const normalizedEvent = connector.parseIncoming(incomingPayload);
+      const turnResult = await handleTurn({
+        ...normalizedEvent,
+        channel,
+        pageLabel: String(parsed.pageLabel || connector.meta.name),
+        engine: parsed.engine || 'mock',
+        apiKey: parsed.apiKey,
+        model: parsed.model,
+        supabaseUrl: parsed.supabaseUrl,
+        supabaseKey: parsed.supabaseKey
+      });
+      sendJson(res, 200, {
+        ok: true,
+        channel,
+        incomingPayload,
+        normalizedEvent,
+        turnResult,
+        outboundPayload: turnResult.outboundPayload || null
+      });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: err.message });
+    }
+    return;
+  }
+  if (pathname === '/webhook/facebook') {
+    if (req.method === 'GET') {
+      const query = Object.fromEntries(reqUrl.searchParams.entries());
+      const ver = CONNECTORS.facebook.verifyWebhook({
+        method: 'GET',
+        query,
+        config: { verifyToken: process.env.SAND_FB_VERIFY_TOKEN || '' }
+      });
+      res.writeHead(ver.status || (ver.ok ? 200 : 403), { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(ver.ok ? ver.challenge : 'Forbidden');
+      return;
+    }
+    if (req.method === 'POST') {
+      try {
+        const raw = await readRawBody(req);
+        const body = JSON.parse(raw || '{}');
+        const ver = CONNECTORS.facebook.verifyWebhook({
+          method: 'POST',
+          headers: req.headers,
+          rawBody: raw,
+          config: { appSecret: process.env.SAND_FB_APP_SECRET || '' }
+        });
+        if (!ver.ok) {
+          sendJson(res, ver.status || 401, { ok: false, error: ver.reason });
+          return;
+        }
+        const normalizedEvent = CONNECTORS.facebook.parseIncoming(body);
+        const turnResult = await handleTurn({ ...normalizedEvent, channel: 'facebook', pageLabel: 'Facebook Messenger Webhook' });
+        sendJson(res, 200, { ok: true, channel: 'facebook', normalizedEvent, turnResult, outboundPayload: turnResult.outboundPayload });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
+      }
+      return;
+    }
+  }
+  if (req.method === 'POST' && pathname === '/webhook/zalo-oa') {
+    try {
+      const raw = await readRawBody(req);
+      const body = JSON.parse(raw || '{}');
+      const ver = CONNECTORS.zalo_oa.verifyWebhook({
+        headers: req.headers,
+        rawBody: raw,
+        body,
+        config: {
+          appId: process.env.SAND_ZOA_APP_ID || body.app_id || '',
+          oaSecretKey: process.env.SAND_ZOA_SECRET_KEY || ''
+        }
+      });
+      if (!ver.ok) {
+        sendJson(res, ver.status || 401, { ok: false, error: ver.reason });
+        return;
+      }
+      // Zalo OA requires HTTP 200 OK within <2s: acknowledge immediately then run turn asynchronously.
+      const normalizedEvent = CONNECTORS.zalo_oa.parseIncoming(body);
+      sendJson(res, 200, {
+        ok: true,
+        accepted: true,
+        channel: 'zalo_oa',
+        eventName: normalizedEvent.eventName,
+        threadId: normalizedEvent.threadId,
+        isSelf: normalizedEvent.isSelf
+      });
+      handleTurn({ ...normalizedEvent, channel: 'zalo_oa', pageLabel: 'Zalo OA Webhook' }).catch((err) => {
+        console.error('[ZaloOA Async Error]', err?.message || err);
+      });
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err.message });
+    }
+    return;
+  }
+  if (req.method === 'POST' && (pathname === '/webhook/zalo-personal' || pathname === '/webhook/tiktok' || pathname === '/webhook/shopee')) {
+    const channelId = pathname === '/webhook/zalo-personal' ? 'zalo_personal' : pathname.replace('/webhook/', '');
+    const connector = getConnector(channelId);
+    try {
+      const raw = await readRawBody(req);
+      const body = JSON.parse(raw || '{}');
+      const normalizedEvent = connector.parseIncoming(body);
+      const turnResult = await handleTurn({
+        ...normalizedEvent,
+        channel: channelId,
+        pageLabel: connector.meta.name,
+        engine: body.engine || 'mock'
+      });
+      sendJson(res, 200, { ok: true, channel: channelId, normalizedEvent, turnResult, outboundPayload: turnResult.outboundPayload });
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err.message });
+    }
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/v1/chat') {
+    try {
+      const raw = await readRawBody(req);
+      const body = JSON.parse(raw || '{}');
+      const normalizedEvent = CONNECTORS.website.parseIncoming(body);
+      const turnResult = await handleTurn({
+        ...normalizedEvent,
+        channel: 'website',
+        pageLabel: 'Website sandoutfit.com',
+        engine: body.engine || 'mock',
+        apiKey: body.apiKey,
+        model: body.model,
+        imageBase64: body.imageBase64,
+        imageMimeType: body.imageMimeType
+      });
+      sendJson(res, 200, { ok: true, channel: 'website', ...turnResult });
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err.message });
+    }
     return;
   }
   if (req.method === 'GET' && pathname === '/api/handoffs') {
@@ -1185,7 +1283,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (req.method === 'GET' && pathname === '/api/catalog') {
-    const artifacts = loadWorkflowArtifacts();
+    const artifacts = loadKnowledgeCatalog();
     const q = String(reqUrl.searchParams.get('q') || '').trim();
     const qNorm = stripDiacriticsForSearch(q);
     const categoryFilter = String(reqUrl.searchParams.get('category') || '').trim();
@@ -1364,7 +1462,7 @@ server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Sand Outfit Zalo x AI Simulator dang chay cuc bo tai: http://127.0.0.1:${PORT}`);
+  console.log(`Sand OmniAI Hub Simulator (Pure Node.js, Zero n8n) dang chay cuc bo tai: http://127.0.0.1:${PORT}`);
   if (PORT === 3456) {
     ensureVisualService().then((ok) => {
       if (ok) console.log(`Visual Search Engine (5.510 anh) da san sang tai ${VISUAL_URL}`);

@@ -531,20 +531,35 @@ export async function updateHandoffStatus(id, { status = 'in_progress', staffNot
 }
 
 export async function listConversationsAsync(limit = 30, { supabase } = {}) {
+  const inferCh = (tid) => {
+    const s = String(tid || '');
+    if (s.startsWith('fb_')) return 'facebook';
+    if (s.startsWith('zoa_')) return 'zalo_oa';
+    if (s.startsWith('zlp_')) return 'zalo_personal';
+    if (s.startsWith('tt_')) return 'tiktok';
+    if (s.startsWith('shp_')) return 'shopee';
+    if (s.startsWith('web_')) return 'website';
+    return 'zalo_oa';
+  };
   const creds = cleanSupabaseCreds(supabase);
   if (creds) {
     try {
       const rows = await sbRequest(creds, 'GET', `sand_conversations?order=updated_at.desc&limit=${limit}`);
       if (Array.isArray(rows)) {
-        return rows.map((r) => ({
-          threadId: r.thread_id,
-          senderName: r.sender_name || r.thread_id,
-          activeSku: r.active_sku || '',
-          activeProduct: r.active_product || null,
-          muted: Boolean(r.muted_info),
-          updatedAt: r.updated_at || null,
-          source: 'supabase'
-        }));
+        return rows.map((r) => {
+          const qc = r.query_context && typeof r.query_context === 'object' ? r.query_context : {};
+          return {
+            threadId: r.thread_id,
+            senderName: r.sender_name || r.thread_id,
+            channel: qc.channel || inferCh(r.thread_id),
+            pageLabel: qc.pageLabel || '',
+            activeSku: r.active_sku || '',
+            activeProduct: r.active_product || null,
+            muted: Boolean(r.muted_info),
+            updatedAt: r.updated_at || null,
+            source: 'supabase'
+          };
+        });
       }
     } catch {}
   }
@@ -552,17 +567,22 @@ export async function listConversationsAsync(limit = 30, { supabase } = {}) {
   try {
     const parseSafe = (s, def) => { try { return s ? JSON.parse(s) : def; } catch { return def; } };
     const rows = getDb()
-      .prepare('SELECT thread_id, sender_name, active_sku, active_product, muted_info, updated_at FROM conversations ORDER BY updated_at DESC LIMIT ?')
+      .prepare('SELECT thread_id, sender_name, active_sku, active_product, query_context, muted_info, updated_at FROM conversations ORDER BY updated_at DESC LIMIT ?')
       .all(limit);
-    return rows.map((r) => ({
-      threadId: r.thread_id,
-      senderName: r.sender_name || r.thread_id,
-      activeSku: r.active_sku || '',
-      activeProduct: parseSafe(r.active_product, null),
-      muted: Boolean(parseSafe(r.muted_info, null)),
-      updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : null,
-      source: 'sqlite'
-    }));
+    return rows.map((r) => {
+      const qc = parseSafe(r.query_context, {});
+      return {
+        threadId: r.thread_id,
+        senderName: r.sender_name || r.thread_id,
+        channel: qc?.channel || inferCh(r.thread_id),
+        pageLabel: qc?.pageLabel || '',
+        activeSku: r.active_sku || '',
+        activeProduct: parseSafe(r.active_product, null),
+        muted: Boolean(parseSafe(r.muted_info, null)),
+        updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : null,
+        source: 'sqlite'
+      };
+    });
   } catch {
     return [];
   }

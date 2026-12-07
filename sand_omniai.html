@@ -1,0 +1,1836 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sand Outfit | Sand OmniAI (Omnichannel Hub — Không n8n)</title>
+  <style>
+    :root {
+      --nav-bg: #1B2432;
+      --nav-hover: #273347;
+      --nav-active: #0F62FE;
+      --bg: #F3F6F9;
+      --card: #FFFFFF;
+      --border: #E2E8F0;
+      --text: #0F172A;
+      --muted: #64748B;
+      --blue: #0068FF;
+      --blue-soft: #EFF6FF;
+      --green: #059669;
+      --green-soft: #ECFDF5;
+      --amber: #D97706;
+      --amber-soft: #FFFBEB;
+      --red: #DC2626;
+      --red-soft: #FEF2F2;
+      --fb: #1877F2;
+      --zoa: #0068FF;
+      --zalo: #0084FF;
+      --tiktok: #111827;
+      --shopee: #EE4D2D;
+      --web: #0F766E;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      font-size: 13px;
+    }
+
+    /* === TOP NAV (SAPO CHAT OMNIAI STYLE) === */
+    .topbar {
+      height: 52px;
+      background: var(--nav-bg);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      flex-shrink: 0;
+      border-bottom: 1px solid #0f172a;
+      gap: 10px;
+      position: relative;
+      z-index: 40;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; white-space: nowrap; }
+    .brand-logo {
+      width: 28px; height: 28px; border-radius: 7px;
+      background: linear-gradient(135deg, #2563EB, #0EA5E9);
+      display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px;
+    }
+    .nav-tabs { display: flex; align-items: center; gap: 4px; }
+    .nav-tab {
+      background: transparent; border: none; color: #CBD5E1; cursor: pointer;
+      padding: 7px 12px; border-radius: 7px; font-size: 13px; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 6px; transition: .15s; white-space: nowrap;
+    }
+    .nav-tab:hover { background: var(--nav-hover); color: #fff; }
+    .nav-tab.active { background: #2D4059; color: #fff; box-shadow: inset 0 -2px 0 #38BDF8; }
+    .nav-badge {
+      background: #EF4444; color: #fff; font-size: 10px; font-weight: 700;
+      padding: 1px 6px; border-radius: 999px;
+    }
+    .ai-chip {
+      background: linear-gradient(135deg, #3B82F6, #06B6D4);
+      color: #fff; font-size: 10px; font-weight: 800; padding: 1px 5px; border-radius: 4px;
+    }
+
+    .topbar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .sim-pill {
+      font-size: 11px; padding: 4px 9px; border-radius: 999px; font-weight: 600;
+      background: rgba(16, 185, 129, 0.16); color: #6EE7B7; border: 1px solid rgba(16,185,129,.35);
+      white-space: nowrap;
+    }
+    .engine-pill {
+      font-size: 11px; padding: 4px 9px; border-radius: 999px; font-weight: 600;
+      background: rgba(59, 130, 246, 0.2); color: #93C5FD; border: 1px solid rgba(59,130,246,.35);
+      cursor: pointer; white-space: nowrap;
+    }
+
+    /* Channel Switcher Button & Popover (Exact Sapo style) */
+    .page-picker-wrap { position: relative; }
+    .page-picker-btn {
+      background: #273347; border: 1px solid #3B4C66; color: #fff;
+      padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 12.5px; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 8px;
+    }
+    .page-picker-btn:hover { background: #32425B; }
+    .page-dropdown {
+      position: absolute; right: 0; top: 44px; width: 390px; max-height: 520px;
+      background: #fff; color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; box-shadow: 0 18px 40px rgba(15, 23, 42, .22);
+      display: none; flex-direction: column; overflow: hidden; z-index: 100;
+    }
+    .page-dropdown.open { display: flex; }
+    .pd-head { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 14px; }
+    .pd-search { padding: 10px 14px 8px; display: flex; gap: 8px; align-items: center; }
+    .pd-search input {
+      flex: 1; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 12.5px; outline: none;
+    }
+    .pd-search input:focus { border-color: var(--blue); }
+    .pd-chips { padding: 4px 14px 10px; display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--border); }
+    .pd-chip {
+      padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+      border: 1px solid var(--border); background: #F8FAFC; color: #334155; cursor: pointer;
+    }
+    .pd-chip.active { background: #EFF6FF; color: var(--blue); border-color: #93C5FD; }
+    .pd-all { padding: 8px 14px; border-bottom: 1px solid #F1F5F9; display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+    .pd-list { overflow-y: auto; max-height: 270px; padding: 4px 0; }
+    .pd-row {
+      padding: 8px 14px; display: flex; align-items: center; gap: 10px; cursor: pointer;
+    }
+    .pd-row:hover { background: #F8FAFC; }
+    .pd-row.selected { background: #EFF6FF; }
+    .pd-row-info { flex: 1; min-width: 0; }
+    .pd-row-name { font-weight: 600; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pd-row-id { font-size: 11px; color: var(--muted); }
+    .pd-foot { padding: 10px 14px; border-top: 1px solid var(--border); display: flex; gap: 8px; }
+    .pd-apply {
+      flex: 1; background: var(--blue); color: #fff; border: none; border-radius: 7px;
+      padding: 8px; font-weight: 700; cursor: pointer;
+    }
+
+    /* Platform badges */
+    .plat-badge {
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 5px; color: #fff; white-space: nowrap;
+    }
+    .plat-facebook { background: var(--fb); }
+    .plat-zalo_oa { background: var(--zoa); }
+    .plat-zalo_personal { background: var(--zalo); }
+    .plat-tiktok { background: var(--tiktok); }
+    .plat-shopee { background: var(--shopee); }
+    .plat-website { background: var(--web); }
+
+    /* === MAIN VIEWS === */
+    .view-panel { flex: 1; min-height: 0; display: none; }
+    .view-panel.active { display: flex; }
+
+    /* === TAB 1: HỘI THOẠI (3-COLUMN SAPO LAYOUT) === */
+    .conv-shell { flex: 1; display: grid; grid-template-columns: 310px 1fr 340px; min-height: 0; }
+
+    /* Left list */
+    .conv-left {
+      background: #fff; border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0;
+    }
+    .conv-left-top { padding: 10px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+    .search-row { display: flex; gap: 6px; }
+    .search-row input {
+      flex: 1; padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; font-size: 12.5px; outline: none;
+      background: #F8FAFC;
+    }
+    .search-row input:focus { border-color: var(--blue); background: #fff; }
+    .search-row select {
+      padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; font-size: 12px; background: #fff; max-width: 118px;
+    }
+    .left-actions { display: flex; gap: 5px; flex-wrap: wrap; }
+    .btn-xs {
+      border: 1px solid var(--border); background: #fff; color: #334155;
+      padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: 11.5px; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 4px;
+    }
+    .btn-xs:hover { background: #F1F5F9; }
+    .btn-xs.primary { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .btn-xs.primary:hover { background: #0055D4; }
+    .btn-xs.danger { color: var(--red); border-color: #FECACA; background: #FEF2F2; }
+
+    .hidden-bar {
+      display: none; align-items: center; justify-content: space-between;
+      padding: 6px 10px; background: #FFFBEB; border-bottom: 1px solid #FDE68A; font-size: 11.5px; color: #92400E;
+    }
+    .hidden-bar button { border: none; background: #F59E0B; color: #fff; padding: 2px 8px; border-radius: 5px; font-size: 11px; cursor: pointer; font-weight: 600; }
+
+    .conv-list { flex: 1; overflow-y: auto; }
+    .conv-item {
+      padding: 10px 12px; border-bottom: 1px solid #F1F5F9; display: flex; align-items: center; gap: 10px;
+      cursor: pointer; position: relative; transition: .1s;
+    }
+    .conv-item:hover { background: #F8FAFC; }
+    .conv-item.active { background: #EFF6FF; border-left: 3px solid var(--blue); }
+    .avatar {
+      width: 38px; height: 38px; border-radius: 50%; background: #E2E8F0; color: #1E293B;
+      display: flex; align-items: center; justify-content: center; font-weight: 700; position: relative; flex-shrink: 0;
+    }
+    .avatar.staff { background: #FEF3C7; color: #B45309; }
+    .avatar .dot {
+      position: absolute; right: 0; bottom: 0; width: 10px; height: 10px; border-radius: 50%;
+      background: #10B981; border: 2px solid #fff;
+    }
+    .avatar .dot.muted { background: #EF4444; }
+    .conv-meta { flex: 1; min-width: 0; }
+    .conv-name { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-weight: 600; font-size: 13px; margin-bottom: 3px; }
+    .conv-name-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .conv-prev { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .conv-tags-mini { display: flex; gap: 4px; margin-top: 3px; flex-wrap: wrap; }
+    .tag-mini { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #E0F2FE; color: #0369A1; font-weight: 600; }
+    .conv-del-btn {
+      border: none; background: transparent; color: #94A3B8; cursor: pointer; font-size: 13px;
+      padding: 4px 6px; border-radius: 5px; opacity: .7;
+    }
+    .conv-del-btn:hover { background: #FEE2E2; color: var(--red); opacity: 1; }
+    .unread-badge { background: var(--red); color: #fff; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
+
+    /* Center chat */
+    .conv-center { display: flex; flex-direction: column; min-height: 0; background: #ECEFF4; }
+    .chat-head {
+      height: 54px; background: #fff; border-bottom: 1px solid var(--border); padding: 0 16px;
+      display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+    }
+    .chat-head-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .chat-title { font-weight: 700; font-size: 14px; }
+    .chat-sub { font-size: 11.5px; color: var(--muted); }
+    .chat-head-right { display: flex; align-items: center; gap: 8px; }
+    .bot-pill { padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+    .bot-pill.on { background: var(--green-soft); color: var(--green); border: 1px solid #A7F3D0; }
+    .bot-pill.muted { background: var(--red-soft); color: var(--red); border: 1px solid #FECACA; }
+
+    .chat-stream { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .msg-row { display: flex; flex-direction: column; max-width: 78%; }
+    .msg-row.user { align-self: flex-start; }
+    .msg-row.bot { align-self: flex-end; align-items: flex-end; }
+    .msg-row.staff { align-self: flex-end; align-items: flex-end; }
+    .msg-row.sys { align-self: center; max-width: 92%; }
+    .bubble {
+      padding: 10px 13px; border-radius: 12px; line-height: 1.48; white-space: pre-wrap; word-break: break-word;
+      font-size: 13px; box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
+    }
+    .msg-row.user .bubble { background: #fff; border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+    .msg-row.bot .bubble { background: #E5F0FF; border: 1px solid #BFDBFE; border-bottom-right-radius: 4px; }
+    .msg-row.staff .bubble { background: #FEF3C7; border: 1px solid #FDE68A; border-bottom-right-radius: 4px; }
+    .msg-row.sys .bubble { background: #E2E8F0; color: #334155; font-size: 11.5px; padding: 6px 12px; border-radius: 999px; text-align: center; }
+    .bubble a { color: #0052CC; text-decoration: underline; word-break: break-all; }
+    .msg-imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .msg-imgs img {
+      width: 112px; height: 112px; object-fit: cover; border-radius: 8px;
+      border: 1px solid var(--border); cursor: pointer; background: #fff;
+    }
+    .msg-time { font-size: 10.5px; color: var(--muted); margin-top: 3px; }
+    .shopee-strip-note {
+      font-size: 10.5px; color: #C2410C; background: #FFEDD5; border: 1px solid #FED7AA;
+      padding: 2px 7px; border-radius: 5px; margin-top: 4px; font-weight: 600;
+    }
+
+    /* Composer */
+    .composer { background: #fff; border-top: 1px solid var(--border); padding: 10px 14px; flex-shrink: 0; }
+    .composer-mode-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
+    .sender-toggle { display: inline-flex; background: #F1F5F9; border-radius: 7px; padding: 2px; gap: 2px; }
+    .sender-toggle button {
+      border: none; background: transparent; padding: 4px 10px; border-radius: 5px;
+      font-size: 11.5px; font-weight: 600; cursor: pointer; color: #475569;
+    }
+    .sender-toggle button.active.cust { background: #fff; color: var(--blue); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+    .sender-toggle button.active.staff { background: #FEF3C7; color: #B45309; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+    .quick-chips { display: flex; gap: 5px; flex-wrap: wrap; }
+    .q-chip {
+      border: 1px solid var(--border); background: #F8FAFC; color: #334155;
+      padding: 3px 8px; border-radius: 999px; font-size: 11px; cursor: pointer;
+    }
+    .q-chip:hover { background: #EFF6FF; border-color: #93C5FD; color: var(--blue); }
+    .pending-img-bar {
+      display: none; align-items: center; gap: 8px; margin-bottom: 8px;
+      padding: 6px 10px; background: #F8FAFC; border: 1px dashed #94A3B8; border-radius: 8px;
+    }
+    .pending-img-bar.show { display: flex; }
+    .pending-img-bar img { width: 42px; height: 42px; object-fit: cover; border-radius: 6px; }
+    .input-row { display: flex; gap: 8px; align-items: flex-end; }
+    .input-row textarea {
+      flex: 1; resize: none; height: 40px; max-height: 110px; padding: 9px 12px;
+      border: 1px solid var(--border); border-radius: 8px; font-family: inherit; font-size: 13px; outline: none;
+    }
+    .input-row textarea:focus { border-color: var(--blue); }
+    .btn-send {
+      height: 40px; padding: 0 16px; border: none; border-radius: 8px;
+      background: var(--blue); color: #fff; font-weight: 700; cursor: pointer;
+    }
+    .btn-send:disabled { opacity: .55; cursor: not-allowed; }
+
+    /* Right panel */
+    .conv-right {
+      background: #fff; border-left: 1px solid var(--border); overflow-y: auto; padding: 12px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .side-card { border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; background: #fff; }
+    .side-card h4 { font-size: 12.5px; font-weight: 700; margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; }
+    .info-kv { display: flex; justify-content: space-between; font-size: 12px; padding: 3px 0; gap: 8px; }
+    .info-kv span:first-child { color: var(--muted); }
+    .info-kv strong { text-align: right; word-break: break-all; }
+    .tag-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tag-chip {
+      font-size: 11.5px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border);
+      background: #F8FAFC; cursor: pointer; font-weight: 600; color: #475569;
+    }
+    .tag-chip.active { background: #DBEAFE; border-color: #60A5FA; color: #1D4ED8; }
+    .staff-btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .debug-pre {
+      background: #0F172A; color: #E2E8F0; border-radius: 7px; padding: 9px; font-size: 11px;
+      font-family: Consolas, monospace; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+    }
+
+    /* === TAB 2 & 3: PAGE CONTAINERS === */
+    .page-scroll { flex: 1; overflow-y: auto; padding: 18px 22px; }
+    .page-card { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+    .page-card h3 { font-size: 15px; font-weight: 700; margin-bottom: 10px; }
+    table.data-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    table.data-tbl th, table.data-tbl td { border-bottom: 1px solid var(--border); padding: 9px 10px; text-align: left; vertical-align: top; }
+    table.data-tbl th { background: #F8FAFC; font-weight: 700; color: #334155; }
+
+    /* === TAB 4: KẾT NỐI KÊNH (6 SEPARATE CONNECTORS) === */
+    .conn-shell { flex: 1; display: grid; grid-template-columns: 280px 1fr; min-height: 0; }
+    .conn-sidebar { background: #fff; border-right: 1px solid var(--border); padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .conn-nav-btn {
+      border: 1px solid var(--border); background: #fff; border-radius: 9px; padding: 10px 12px;
+      cursor: pointer; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      transition: .12s;
+    }
+    .conn-nav-btn:hover { background: #F8FAFC; }
+    .conn-nav-btn.active { border-color: var(--blue); background: #EFF6FF; box-shadow: 0 0 0 1px rgba(0,104,255,.15); }
+    .conn-status-dot { width: 8px; height: 8px; border-radius: 50%; background: #CBD5E1; flex-shrink: 0; }
+    .conn-status-dot.ready { background: #10B981; }
+    .conn-main { overflow-y: auto; padding: 18px 24px; }
+    .conn-banner {
+      padding: 11px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 12.5px; line-height: 1.5;
+    }
+    .conn-banner.warn { background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B; }
+    .conn-banner.ok { background: #ECFDF5; border: 1px solid #A7F3D0; color: #065F46; }
+    .conn-grid-2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+    .field-group { margin-bottom: 12px; }
+    .field-group label { display: flex; justify-content: space-between; font-weight: 600; font-size: 12.5px; margin-bottom: 4px; }
+    .field-group .req { color: var(--red); font-size: 11px; }
+    .field-input-wrap { display: flex; gap: 6px; }
+    .field-input-wrap input {
+      flex: 1; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; font-size: 12.5px; outline: none;
+    }
+    .field-input-wrap input:focus { border-color: var(--blue); }
+    .field-hint { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .step-ol { padding-left: 18px; display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; line-height: 1.5; color: #334155; }
+    .webhook-box {
+      display: flex; align-items: center; gap: 8px; background: #F8FAFC; border: 1px solid var(--border);
+      padding: 8px 10px; border-radius: 7px; font-family: Consolas, monospace; font-size: 12px; margin-bottom: 12px;
+    }
+    .webhook-box code { flex: 1; word-break: break-all; }
+
+    /* Catalog grid */
+    .cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
+    .cat-card { border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: #fff; display: flex; flex-direction: column; }
+    .cat-card img { width: 100%; height: 170px; object-fit: cover; background: #F1F5F9; cursor: pointer; }
+    .cat-card-body { padding: 10px; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+
+    /* Modals & Lightbox */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, .52);
+      display: none; align-items: center; justify-content: center; z-index: 200; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: #fff; border-radius: 12px; max-width: 480px; width: 100%; padding: 18px 20px;
+      box-shadow: 0 20px 45px rgba(15,23,42,.25);
+    }
+    .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+    .btn-md { padding: 8px 13px; border-radius: 7px; border: 1px solid var(--border); background: #fff; font-weight: 600; cursor: pointer; font-size: 12.5px; }
+    .btn-md.primary { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .btn-md.danger { background: var(--red); color: #fff; border-color: var(--red); }
+    .lightbox {
+      position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none;
+      align-items: center; justify-content: center; z-index: 300; cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 92vw; max-height: 92vh; border-radius: 8px; }
+  </style>
+</head>
+<body>
+
+  <!-- TOP NAVIGATION (SAPO CHAT OMNIAI LOOK) -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <div class="brand-logo">S</div>
+        <span>Sand OmniAI</span>
+      </div>
+      <nav class="nav-tabs">
+        <button class="nav-tab active" data-tab="conv" onclick="switchTab('conv')">
+          💬 Hội thoại <span class="nav-badge" id="navConvCount">1</span>
+        </button>
+        <button class="nav-tab" data-tab="orders" onclick="switchTab('orders')">
+          📦 Đơn hàng &amp; Handoff <span class="nav-badge" id="navHandoffCount" style="background:#F59E0B;">0</span>
+        </button>
+        <button class="nav-tab" data-tab="ai" onclick="switchTab('ai')">
+          🤖 Công cụ <span class="ai-chip">AI</span>
+        </button>
+        <button class="nav-tab" data-tab="channels" onclick="switchTab('channels')">
+          🔌 Kết nối Kênh <span class="nav-badge" style="background:#0EA5E9;">6</span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="topbar-right">
+      <span class="sim-pill" title="Không dùng n8n — không gửi tin ra khách thật">🔒 Pure Node • Không n8n</span>
+      <button class="engine-pill" id="enginePill" onclick="switchTab('ai')">Offline RAG</button>
+
+      <!-- Sapo "Chọn trang hiển thị" Dropdown -->
+      <div class="page-picker-wrap">
+        <button class="page-picker-btn" id="pagePickerBtn" onclick="togglePageDropdown(event)">
+          <span id="pagePickerSummary">🌐 Sand Outfit (Tất cả kênh)</span> ▾
+        </button>
+        <div class="page-dropdown" id="pageDropdown" onclick="event.stopPropagation()">
+          <div class="pd-head">
+            <span>Chọn trang hiển thị</span>
+            <button class="btn-xs" onclick="switchTab('channels'); closePageDropdown();">⚙️ Cấu hình kênh</button>
+          </div>
+          <div class="pd-search">
+            <input id="pdSearchInput" placeholder="Tìm kiếm theo tên, nền tảng..." oninput="renderPageDropdown()" />
+            <button class="btn-xs" onclick="clearPageFilter()">Xóa lọc</button>
+          </div>
+          <div class="pd-chips" id="pdPlatformChips"></div>
+          <label class="pd-all">
+            <input type="checkbox" id="pdSelectAll" onchange="toggleSelectAllPages(this.checked)" />
+            <span>Chọn tất cả trang đang lọc</span>
+          </label>
+          <div class="pd-list" id="pdList"></div>
+          <div class="pd-foot">
+            <button class="pd-apply" onclick="applyPageDropdown()">Chọn</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- TAB 1: HỘI THOẠI -->
+  <section class="view-panel active" id="tab-conv">
+    <div class="conv-shell">
+      <!-- Left sidebar -->
+      <aside class="conv-left">
+        <div class="conv-left-top">
+          <div class="search-row">
+            <input id="convSearchInput" placeholder="Tìm tên khách, tin nhắn..." oninput="renderSidebar()" />
+            <select id="labelFilterSelect" onchange="renderSidebar()">
+              <option value="">Lọc nhãn</option>
+              <option value="__bot_on">Bot đang mở</option>
+              <option value="__muted">Đã Mute (NV trực)</option>
+              <option value="Chờ chốt đơn">Chờ chốt đơn</option>
+              <option value="Cần check kho">Cần check kho</option>
+              <option value="Khách VIP">Khách VIP</option>
+              <option value="Đã chốt">Đã chốt</option>
+            </select>
+          </div>
+          <div class="left-actions">
+            <select id="newSessionChannelSelect" style="padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:11.5px;">
+              <option value="zalo_oa">Zalo OA (ZOA)</option>
+              <option value="facebook">Facebook</option>
+              <option value="zalo_personal">Zalo Cá Nhân</option>
+              <option value="tiktok">TikTok</option>
+              <option value="shopee">Shopee</option>
+              <option value="website">Website</option>
+            </select>
+            <button class="btn-xs primary" onclick="createCustomerSession()">+ Phiên mới</button>
+            <button class="btn-xs" id="syncSbBtn" onclick="syncFromSupabase(true)">☁️ Supabase</button>
+            <button class="btn-xs danger" onclick="openBulkDeleteModal()">🗑️ Dọn phiên</button>
+          </div>
+        </div>
+        <div class="hidden-bar" id="hiddenBar"></div>
+        <div class="conv-list" id="convList"></div>
+      </aside>
+
+      <!-- Center chat stream -->
+      <main class="conv-center">
+        <div class="chat-head">
+          <div class="chat-head-left">
+            <span class="plat-badge plat-zalo_oa" id="headChannelBadge">ZOA</span>
+            <div>
+              <div class="chat-title" id="chatTitle">Khách 1</div>
+              <div class="chat-sub" id="chatSub">Zalo OA (ZOA Premium)</div>
+            </div>
+          </div>
+          <div class="chat-head-right">
+            <span class="bot-pill on" id="botStatusPill">● Bot đang mở</span>
+            <button class="btn-xs" onclick="simulateStaff('/bot on')">Bật lại /bot on</button>
+            <button class="btn-xs" onclick="simulateStaff('/bot off')">Tạm tắt /bot off</button>
+          </div>
+        </div>
+
+        <div class="chat-stream" id="chatStream"></div>
+
+        <div class="composer" id="composerArea">
+          <div class="composer-mode-bar">
+            <div class="sender-toggle">
+              <button type="button" id="modeCustBtn" class="active cust" onclick="setComposerMode('customer')">👤 Khách hàng nhắn</button>
+              <button type="button" id="modeStaffBtn" onclick="setComposerMode('staff')">🧑‍💼 Nhân viên gõ tay (Mute 12h)</button>
+            </div>
+            <div class="quick-chips">
+              <button class="q-chip" onclick="quickAsk('shop có tứ thân không ạ')">Tứ thân?</button>
+              <button class="q-chip" onclick="quickAsk('có bà ba đỏ không')">Bà ba đỏ</button>
+              <button class="q-chip" onclick="quickAsk('váy dạ hội dưới 1 triệu')">Dạ hội &lt;1tr</button>
+              <button class="q-chip" onclick="quickAsk('xem thêm')">Xem thêm</button>
+              <button class="q-chip" onclick="quickAsk('2')">Chọn số 2</button>
+              <button class="q-chip" onclick="quickAsk('cho mình giữ 10 bộ ngày 20/12 nhé')">Handoff giữ đồ</button>
+            </div>
+          </div>
+          <div class="pending-img-bar" id="pendingImgBar">
+            <img id="pendingImgPreview" alt="preview" />
+            <span style="font-size:12px;flex:1;">Ảnh đính kèm đã sẵn sàng gửi (hỗ trợ dán Ctrl+V)</span>
+            <select id="mockPhotoTypeSelect" style="font-size:11.5px;padding:3px 6px;border:1px solid var(--border);border-radius:5px;">
+              <option value="sand_outfit">Ảnh mẫu Sand Outfit</option>
+              <option value="external">Ảnh ngoài / Bàn giao NV</option>
+            </select>
+            <button class="btn-xs danger" onclick="clearPendingImage()">✕ Gỡ ảnh</button>
+          </div>
+          <div class="input-row">
+            <input type="file" id="imgFileInput" accept="image/*" style="display:none" onchange="handleFilePick(event)" />
+            <button class="btn-md" type="button" title="Tải ảnh hoặc dán Ctrl+V" onclick="document.getElementById('imgFileInput').click()">📷 Ảnh</button>
+            <textarea id="msgInput" placeholder="Nhập tin nhắn khách hoặc Ctrl+V dán ảnh... (Enter để gửi)" onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); sendMessage(); }"></textarea>
+            <button class="btn-send" id="sendBtn" onclick="sendMessage()">Gửi</button>
+          </div>
+        </div>
+      </main>
+
+      <!-- Right info & RAG Inspector -->
+      <aside class="conv-right">
+        <div class="side-card">
+          <h4>Thông tin hội thoại</h4>
+          <div class="info-kv"><span>Khách hàng</span><strong id="infoName">—</strong></div>
+          <div class="info-kv"><span>Nền tảng</span><strong id="infoChannel">—</strong></div>
+          <div class="info-kv"><span>Trang / Shop</span><strong id="infoPageLabel">—</strong></div>
+          <div class="info-kv"><span>Thread ID</span><strong id="infoThreadId">—</strong></div>
+          <div class="info-kv"><span>Trạng thái Bot</span><strong id="infoMuted">—</strong></div>
+          <div class="info-kv"><span>Chính sách link</span><strong id="infoLinkPolicy">—</strong></div>
+        </div>
+
+        <div class="side-card">
+          <h4>Nhãn hội thoại</h4>
+          <div class="tag-chips" id="sessionTagChips"></div>
+        </div>
+
+        <div class="side-card">
+          <h4>Thao tác nhanh &amp; Bảo vệ</h4>
+          <div class="staff-btn-grid">
+            <button class="btn-xs" onclick="simulateStaff('chào bạn mình là nhân viên shop ạ')">🧑‍💼 NV nhắn tay</button>
+            <button class="btn-xs" onclick="testEchoLoop()">🔁 Test Echo Guard</button>
+            <button class="btn-xs" onclick="simulateStaff('/bot on')">▶️ /bot on</button>
+            <button class="btn-xs" onclick="simulateStaff('/bot off')">⏸️ /bot off</button>
+            <button class="btn-xs" onclick="resetCurrentSession()">🔄 Reset phiên</button>
+            <button class="btn-xs danger" onclick="requestDeleteSession(activeId)">🗑️ Xóa phiên</button>
+          </div>
+        </div>
+
+        <div class="side-card">
+          <h4>RAG &amp; Outbound Inspector</h4>
+          <pre class="debug-pre" id="debugPre">Chưa có dữ liệu phiên này.</pre>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- TAB 2: ĐƠN HÀNG & HANDOFF -->
+  <section class="view-panel" id="tab-orders">
+    <div class="page-scroll">
+      <div class="page-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <h3>📦 Danh sách Phiếu Bàn Giao Nhân Viên &amp; Yêu cầu Chốt đơn (sand_handoffs)</h3>
+          <button class="btn-xs primary" onclick="refreshHandoffs()">🔄 Tải lại</button>
+        </div>
+        <table class="data-tbl">
+          <thead>
+            <tr>
+              <th>Thời gian</th>
+              <th>Khách hàng</th>
+              <th>Mẫu liên quan</th>
+              <th>Yêu cầu khách gửi</th>
+              <th>Trạng thái</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="handoffTableBody">
+            <tr><td colspan="6" style="color:var(--muted);">Chưa có phiếu bàn giao nào.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: CÔNG CỤ AI & TRA KHO -->
+  <section class="view-panel" id="tab-ai">
+    <div class="page-scroll">
+      <div class="conn-grid-2">
+        <div class="page-card">
+          <h3>🤖 Động cơ AI &amp; Bộ nhớ Bền vững (Không còn n8n)</h3>
+          <div class="field-group">
+            <label>Chế độ xử lý tin nhắn</label>
+            <div style="display:flex;gap:8px;">
+              <button class="btn-md" id="engMockBtn" onclick="selectEngine('mock')">Offline RAG Engine (0₫)</button>
+              <button class="btn-md" id="engGeminiBtn" onclick="selectEngine('gemini')">Live Gemini API</button>
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Model Gemini</label>
+            <select id="setModel" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:7px;">
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+              <option value="gemini-3.6-flash">gemini-3.6-flash</option>
+              <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+              <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+              <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
+              <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label>Gemini API Key (chỉ lưu localStorage trình duyệt)</label>
+            <div class="field-input-wrap">
+              <input type="password" id="setApiKey" placeholder="AIza... (để trống sẽ tự dùng key trong .env.local nếu có)" />
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Supabase URL &amp; Key (tùy chọn)</label>
+            <div class="field-input-wrap" style="margin-bottom:6px;">
+              <input id="setSbUrl" placeholder="https://xxxx.supabase.co" />
+            </div>
+            <div class="field-input-wrap">
+              <input type="password" id="setSbKey" placeholder="sb_secret_... / service_role" />
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn-md primary" onclick="saveSettings()">💾 Lưu cấu hình AI</button>
+            <button class="btn-md" onclick="testSupabaseConn()">🧪 Test kết nối Supabase</button>
+            <button class="btn-md" onclick="exportQaLogs()">⬇️ Xuất QA Log (.json)</button>
+          </div>
+          <div id="sbTestMsg" style="margin-top:8px;font-size:12px;"></div>
+        </div>
+
+        <div class="page-card">
+          <h3>📊 Trạng thái Hệ thống Thuần Node.js</h3>
+          <div id="healthCardBody" style="font-size:12.5px;line-height:1.7;">Đang tải trạng thái...</div>
+        </div>
+      </div>
+
+      <div class="page-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <h3>👗 Tra Kho Sản Phẩm &amp; Ảnh Gốc (5.506+ SP)</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="catQueryInput" placeholder="Tìm tên đồ, mã SKU, màu sắc..." style="padding:7px 10px;border:1px solid var(--border);border-radius:7px;width:230px;" onkeydown="if(event.key==='Enter') loadCatalog(0)" />
+            <input id="catMaxPriceInput" type="number" placeholder="Giá tối đa (k)" style="padding:7px 10px;border:1px solid var(--border);border-radius:7px;width:120px;" />
+            <button class="btn-md primary" onclick="loadCatalog(0)">🔍 Tìm kho</button>
+          </div>
+        </div>
+        <div id="catStatsBar" style="margin-top:8px;font-size:12px;color:var(--muted);"></div>
+        <div class="cat-grid" id="catGrid"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: KẾT NỐI KÊNH (6 CONNECTOR RIÊNG BIỆT) -->
+  <section class="view-panel" id="tab-channels">
+    <div class="conn-shell">
+      <aside class="conn-sidebar" id="connSidebar"></aside>
+      <div class="conn-main" id="connMain">
+        <div class="page-card">Đang tải danh sách 6 nền tảng...</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DELETE / CONFIRM MODAL -->
+  <div class="modal-backdrop" id="deleteModal">
+    <div class="modal-box">
+      <h3 id="delModalTitle" style="font-size:15px;margin-bottom:8px;">Xác nhận xóa phiên</h3>
+      <p id="delModalDesc" style="font-size:12.5px;color:var(--muted);line-height:1.5;"></p>
+      <div id="delBulkList" style="max-height:200px;overflow:auto;margin-top:10px;display:none;"></div>
+      <div class="modal-actions" id="delModalActions"></div>
+    </div>
+  </div>
+
+  <!-- LIGHTBOX -->
+  <div class="lightbox" id="lightbox" onclick="this.classList.remove('open')">
+    <img id="lightboxImg" alt="zoom" />
+  </div>
+
+  <script>
+    const STAFF_ID = '__staff__';
+    const ALLOWED_MODELS = new Set([
+      'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash',
+      'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-4-hydrogen'
+    ]);
+    const TAG_OPTIONS = ['Chờ chốt đơn', 'Cần check kho', 'Khách VIP', 'Đã chốt'];
+    const PLATFORM_META = {
+      facebook: { name: 'Facebook Messenger', badge: 'FB', color: '#1877F2' },
+      zalo_oa: { name: 'Zalo OA (ZOA)', badge: 'ZOA', color: '#0068FF' },
+      zalo_personal: { name: 'Zalo Cá Nhân', badge: 'Zalo', color: '#0084FF' },
+      tiktok: { name: 'TikTok for Business', badge: 'TikTok', color: '#111827' },
+      shopee: { name: 'Shopee Seller Chat', badge: 'Shopee', color: '#EE4D2D' },
+      website: { name: 'Website sandoutfit.com', badge: 'Web', color: '#0F766E' }
+    };
+
+    // Synthetic showcase channels mirroring the shop's Sapo dropdown (ZERO real customer PII/IDs)
+    const SHOP_PAGES = [
+      { id: 'pg_fb_hiendai', channel: 'facebook', name: 'Trang Phục Biểu Diễn Hiện Đại Sand Outfit', sub: 'FB-PAGE-DEMO-01' },
+      { id: 'pg_fb_main', channel: 'facebook', name: 'Sand Outfit - Bán & Cho Thuê Trang Phục', sub: 'FB-PAGE-DEMO-02' },
+      { id: 'pg_zoa_main', channel: 'zalo_oa', name: 'Trang Phục Sand Fashion OA', sub: 'ZOA-DEMO-01' },
+      { id: 'pg_zlp_main', channel: 'zalo_personal', name: 'Sand Outfit (Zalo Cá Nhân - Demo)', sub: 'ZLP-DEMO-01' },
+      { id: 'pg_zlp_kho', channel: 'zalo_personal', name: 'Kho Tổng Sand Outfit (Zalo Cá Nhân - Demo)', sub: 'ZLP-DEMO-02' },
+      { id: 'pg_tt_main', channel: 'tiktok', name: 'sandoutfit_com (TikTok Business)', sub: 'TT-BIZ-DEMO-01' },
+      { id: 'pg_shp_main', channel: 'shopee', name: 'Sand Outfit Official (Shopee)', sub: 'SHP-SHOP-DEMO-01' },
+      { id: 'pg_web_main', channel: 'website', name: 'Website sandoutfit.com', sub: 'WEB-WIDGET-01' }
+    ];
+
+    let activeTab = 'conv';
+    let composerMode = 'customer';
+    let isSending = false;
+    let pendingImageBase64 = '';
+    let pendingImageMime = 'image/jpeg';
+    let pendingImageDataUrl = '';
+    let staffUnread = 0;
+    let serverInfo = {};
+    let catalogMeta = { channels: [], websiteEmbedSnippet: '' };
+    let activeConnId = 'zalo_oa';
+    let simWebhookResult = null;
+    let pdFilterPlatform = 'all';
+    let selectedPageIds = new Set(SHOP_PAGES.map((p) => p.id));
+    let draftSelectedPageIds = new Set(selectedPageIds);
+
+    function loadSettings() {
+      try {
+        const s = JSON.parse(localStorage.getItem('sand_sim_settings') || '{}');
+        let model = s.model || 'gemini-3.5-flash-lite';
+        if (!ALLOWED_MODELS.has(model)) model = 'gemini-3.5-flash-lite';
+        return {
+          engine: s.engine === 'gemini' ? 'gemini' : 'mock',
+          apiKey: s.apiKey || '',
+          model,
+          supabaseUrl: s.supabaseUrl || '',
+          supabaseKey: s.supabaseKey || ''
+        };
+      } catch {
+        return { engine: 'mock', apiKey: '', model: 'gemini-3.5-flash-lite', supabaseUrl: '', supabaseKey: '' };
+      }
+    }
+    let settings = loadSettings();
+
+    function loadChannelConfigs() {
+      try { return JSON.parse(localStorage.getItem('sand_omni_channel_configs_v1') || '{}'); } catch { return {}; }
+    }
+    let channelConfigs = loadChannelConfigs();
+    function persistChannelConfigs() {
+      try { localStorage.setItem('sand_omni_channel_configs_v1', JSON.stringify(channelConfigs)); } catch {}
+    }
+
+    function loadSessionTags() {
+      try { return JSON.parse(localStorage.getItem('sand_omni_session_tags_v1') || '{}'); } catch { return {}; }
+    }
+    let sessionTags = loadSessionTags();
+    function persistSessionTags() {
+      try { localStorage.setItem('sand_omni_session_tags_v1', JSON.stringify(sessionTags)); } catch {}
+    }
+
+    let hiddenThreadIds = new Set();
+    function loadHiddenThreads() {
+      try {
+        const arr = JSON.parse(localStorage.getItem('sand_sim_hidden_threads_v1') || '[]');
+        if (Array.isArray(arr)) return new Set(arr.map((x) => String(x || '').trim()).filter(Boolean));
+      } catch {}
+      return new Set();
+    }
+    function persistHiddenThreads() {
+      try { localStorage.setItem('sand_sim_hidden_threads_v1', JSON.stringify([...hiddenThreadIds])); } catch {}
+    }
+    hiddenThreadIds = loadHiddenThreads();
+
+    let sessions = [];
+    function loadSavedSessions() {
+      try {
+        const arr = JSON.parse(localStorage.getItem('sand_omniai_sessions_v1') || '[]');
+        if (Array.isArray(arr) && arr.length > 0) return arr;
+      } catch {}
+      return [];
+    }
+    function persistSessions() {
+      try {
+        localStorage.setItem('sand_omniai_sessions_v1', JSON.stringify(sessions.map((s) => ({
+          id: s.id,
+          name: s.name,
+          channel: s.channel || 'zalo_oa',
+          pageLabel: s.pageLabel || '',
+          muted: Boolean(s.muted),
+          isRemote: Boolean(s.isRemote),
+          messages: (s.messages || []).slice(-40),
+          lastBotText: s.lastBotText || '',
+          lastDebug: s.lastDebug || null
+        }))));
+      } catch {}
+    }
+    function ensureAtLeastOneSession() {
+      if (sessions.length > 0) return;
+      sessions.push({
+        id: 'zoa_demo_1',
+        name: 'Khách Zalo OA 1',
+        channel: 'zalo_oa',
+        pageLabel: 'Trang Phục Sand Fashion OA',
+        muted: false,
+        messages: [{ role: 'sys', text: 'Bắt đầu phiên giả lập Zalo OA (Pure Node.js, không dùng n8n). Nhắn hỏi mẫu đồ để test!', time: nowStr() }],
+        lastBotText: '',
+        lastDebug: null
+      });
+    }
+    sessions = loadSavedSessions();
+    ensureAtLeastOneSession();
+    let activeId = sessions[0].id;
+    let staffMessages = [{
+      role: 'sys',
+      text: 'Nhóm NV Nội Bộ Sand Outfit — nhận cảnh báo SILENT_HANDOFF từ cả 6 nền tảng.',
+      time: nowStr()
+    }];
+
+    function nowStr() { return new Date().toTimeString().slice(0, 5); }
+    function escHtml(s) {
+      return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function linkify(s) {
+      return String(s || '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/(https?:\/\/[^\s<]+)/g, (raw) => {
+          let url = raw;
+          let trail = '';
+          while (/[),.;!?\]"']$/.test(url)) {
+            trail = url.slice(-1) + trail;
+            url = url.slice(0, -1);
+          }
+          return `<a href="${url}" target="_blank" rel="noopener">${url}</a>${trail}`;
+        });
+    }
+    function openLightbox(src) {
+      document.getElementById('lightboxImg').src = src;
+      document.getElementById('lightbox').classList.add('open');
+    }
+    function getActiveSession() { return sessions.find((s) => s.id === activeId); }
+
+    /* === TABS & TOP DROPDOWN === */
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('.nav-tab').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
+      document.querySelectorAll('.view-panel').forEach((el) => el.classList.remove('active'));
+      const panel = document.getElementById('tab-' + tab);
+      if (panel) panel.classList.add('active');
+      if (tab === 'orders') refreshHandoffs();
+      if (tab === 'ai') { refreshHealth(); loadCatalog(0); }
+      if (tab === 'channels') renderChannelsTab();
+    }
+
+    function togglePageDropdown(e) {
+      if (e) e.stopPropagation();
+      const dd = document.getElementById('pageDropdown');
+      dd.classList.toggle('open');
+      if (dd.classList.contains('open')) {
+        draftSelectedPageIds = new Set(selectedPageIds);
+        renderPageDropdown();
+      }
+    }
+    function closePageDropdown() { document.getElementById('pageDropdown').classList.remove('open'); }
+    document.addEventListener('click', () => closePageDropdown());
+
+    function clearPageFilter() {
+      document.getElementById('pdSearchInput').value = '';
+      pdFilterPlatform = 'all';
+      renderPageDropdown();
+    }
+    function setPlatformFilterChip(p) {
+      pdFilterPlatform = pdFilterPlatform === p ? 'all' : p;
+      renderPageDropdown();
+    }
+    function getFilteredShopPages() {
+      const q = (document.getElementById('pdSearchInput')?.value || '').trim().toLowerCase();
+      return SHOP_PAGES.filter((p) => {
+        if (pdFilterPlatform !== 'all' && p.channel !== pdFilterPlatform) return false;
+        if (q && !(`${p.name} ${p.sub} ${PLATFORM_META[p.channel]?.name || ''}`).toLowerCase().includes(q)) return false;
+        return true;
+      });
+    }
+    function toggleSelectAllPages(checked) {
+      for (const p of getFilteredShopPages()) {
+        if (checked) draftSelectedPageIds.add(p.id);
+        else draftSelectedPageIds.delete(p.id);
+      }
+      renderPageDropdown();
+    }
+    function togglePageCheck(id) {
+      if (draftSelectedPageIds.has(id)) draftSelectedPageIds.delete(id);
+      else draftSelectedPageIds.add(id);
+      renderPageDropdown();
+    }
+    function applyPageDropdown() {
+      selectedPageIds = new Set(draftSelectedPageIds);
+      updatePagePickerSummary();
+      closePageDropdown();
+      renderSidebar();
+    }
+    function updatePagePickerSummary() {
+      const el = document.getElementById('pagePickerSummary');
+      if (selectedPageIds.size === SHOP_PAGES.length || selectedPageIds.size === 0) {
+        el.textContent = '🌐 Sand Outfit (Tất cả 6 kênh)';
+      } else if (selectedPageIds.size === 1) {
+        const pg = SHOP_PAGES.find((x) => selectedPageIds.has(x.id));
+        el.textContent = pg ? `${PLATFORM_META[pg.channel].badge}: ${pg.name.slice(0, 22)}` : 'Đã chọn 1 trang';
+      } else {
+        el.textContent = `🌐 Đang lọc ${selectedPageIds.size} trang`;
+      }
+    }
+    function renderPageDropdown() {
+      const chipsWrap = document.getElementById('pdPlatformChips');
+      const chips = [
+        { id: 'facebook', label: 'Facebook' },
+        { id: 'zalo_oa', label: 'ZOA' },
+        { id: 'zalo_personal', label: 'Zalo' },
+        { id: 'tiktok', label: 'Tiktok for Business' },
+        { id: 'shopee', label: 'Shopee' },
+        { id: 'website', label: 'Website' }
+      ];
+      chipsWrap.innerHTML = chips.map((c) =>
+        `<button type="button" class="pd-chip ${pdFilterPlatform === c.id ? 'active' : ''}" onclick="setPlatformFilterChip('${c.id}')">${c.label}</button>`
+      ).join('');
+
+      const list = getFilteredShopPages();
+      document.getElementById('pdSelectAll').checked = list.length > 0 && list.every((p) => draftSelectedPageIds.has(p.id));
+      const wrap = document.getElementById('pdList');
+      wrap.innerHTML = list.map((p) => {
+        const checked = draftSelectedPageIds.has(p.id);
+        const pm = PLATFORM_META[p.channel];
+        return `
+          <div class="pd-row ${checked ? 'selected' : ''}" onclick="togglePageCheck('${p.id}')">
+            <input type="checkbox" ${checked ? 'checked' : ''} onclick="event.stopPropagation(); togglePageCheck('${p.id}')" />
+            <span class="plat-badge plat-${p.channel}">${pm.badge}</span>
+            <div class="pd-row-info">
+              <div class="pd-row-name">${escHtml(p.name)}</div>
+              <div class="pd-row-id">${escHtml(p.sub)}</div>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    /* === SIDEBAR & CONVERSATIONS === */
+    function isChannelAllowedByPicker(channel) {
+      if (selectedPageIds.size === 0 || selectedPageIds.size === SHOP_PAGES.length) return true;
+      return SHOP_PAGES.some((p) => selectedPageIds.has(p.id) && p.channel === channel);
+    }
+
+    function renderSidebar() {
+      const wrap = document.getElementById('convList');
+      wrap.innerHTML = '';
+      const q = (document.getElementById('convSearchInput')?.value || '').trim().toLowerCase();
+      const lblFilter = document.getElementById('labelFilterSelect')?.value || '';
+
+      const visibleSessions = sessions.filter((s) => {
+        if (!isChannelAllowedByPicker(s.channel || 'zalo_oa')) return false;
+        const tags = sessionTags[s.id] || [];
+        if (lblFilter === '__bot_on' && s.muted) return false;
+        if (lblFilter === '__muted' && !s.muted) return false;
+        if (lblFilter && !lblFilter.startsWith('__') && !tags.includes(lblFilter)) return false;
+        if (q) {
+          const lastTxt = (s.messages?.[s.messages.length - 1]?.text || '').toLowerCase();
+          if (!String(s.name || '').toLowerCase().includes(q) && !lastTxt.includes(q) && !String(s.id).toLowerCase().includes(q)) return false;
+        }
+        return true;
+      });
+
+      document.getElementById('navConvCount').textContent = String(sessions.length);
+
+      for (const s of visibleSessions) {
+        const ch = s.channel || 'zalo_oa';
+        const pm = PLATFORM_META[ch] || PLATFORM_META.zalo_oa;
+        const last = (s.messages || [])[s.messages.length - 1];
+        const tags = sessionTags[s.id] || [];
+        const div = document.createElement('div');
+        div.className = 'conv-item' + (activeId === s.id ? ' active' : '');
+        div.onclick = () => switchChat(s.id);
+        div.innerHTML = `
+          <div class="avatar">${escHtml((s.name || 'K').slice(-1))}<span class="dot ${s.muted ? 'muted' : ''}"></span></div>
+          <div class="conv-meta">
+            <div class="conv-name">
+              <span class="conv-name-txt">${escHtml(s.name || s.id)}</span>
+              <span class="plat-badge plat-${ch}">${pm.badge}</span>
+            </div>
+            <div class="conv-prev">${escHtml((last?.text || '').replace(/\n/g, ' ').slice(0, 46))}</div>
+            ${tags.length ? `<div class="conv-tags-mini">${tags.map((t) => `<span class="tag-mini">${escHtml(t)}</span>`).join('')}</div>` : ''}
+          </div>`;
+        const delBtn = document.createElement('button');
+        delBtn.className = 'conv-del-btn';
+        delBtn.title = 'Xóa phiên này';
+        delBtn.type = 'button';
+        delBtn.textContent = '✕';
+        delBtn.onclick = (e) => { e.stopPropagation(); requestDeleteSession(s.id); };
+        div.appendChild(delBtn);
+        wrap.appendChild(div);
+      }
+
+      const hiddenBar = document.getElementById('hiddenBar');
+      if (hiddenThreadIds.size > 0) {
+        hiddenBar.style.display = 'flex';
+        hiddenBar.innerHTML = `<span>Đang ẩn ${hiddenThreadIds.size} phiên Supabase</span><button type="button" onclick="unhideAllRemoteSessions()">Hiện lại</button>`;
+      } else {
+        hiddenBar.style.display = 'none';
+      }
+
+      const lastStaff = staffMessages[staffMessages.length - 1];
+      const staffDiv = document.createElement('div');
+      staffDiv.className = 'conv-item' + (activeId === STAFF_ID ? ' active' : '');
+      staffDiv.onclick = () => switchChat(STAFF_ID);
+      staffDiv.innerHTML = `
+        <div class="avatar staff">NV</div>
+        <div class="conv-meta">
+          <div class="conv-name">
+            <span>🔔 Nhóm NV Nội Bộ</span>
+            ${staffUnread > 0 ? `<span class="unread-badge">${staffUnread}</span>` : ''}
+          </div>
+          <div class="conv-prev">${escHtml((lastStaff?.text || '').replace(/\n/g, ' ').slice(0, 42))}</div>
+        </div>`;
+      wrap.appendChild(staffDiv);
+    }
+
+    function renderHeader() {
+      document.getElementById('enginePill').textContent =
+        settings.engine === 'gemini' ? `Gemini (${settings.model})` : 'Offline RAG Engine';
+
+      const pill = document.getElementById('botStatusPill');
+      const badge = document.getElementById('headChannelBadge');
+      const composer = document.getElementById('composerArea');
+      if (activeId === STAFF_ID) {
+        badge.className = 'plat-badge plat-zalo_oa';
+        badge.textContent = 'NV';
+        document.getElementById('chatTitle').textContent = '🔔 Nhóm NV Nội Bộ (Handoff)';
+        document.getElementById('chatSub').textContent = 'Nơi nhận phiếu SILENT_HANDOFF từ cả 6 kênh';
+        pill.className = 'bot-pill on';
+        pill.textContent = 'Nhóm nội bộ';
+        composer.style.display = 'none';
+        return;
+      }
+      composer.style.display = 'block';
+      const s = getActiveSession();
+      if (!s) return;
+      const ch = s.channel || 'zalo_oa';
+      const pm = PLATFORM_META[ch] || PLATFORM_META.zalo_oa;
+      badge.className = `plat-badge plat-${ch}`;
+      badge.textContent = pm.badge;
+      document.getElementById('chatTitle').textContent = s.name || s.id;
+      document.getElementById('chatSub').textContent = `${pm.name}${s.pageLabel ? ' • ' + s.pageLabel : ''}`;
+      pill.className = 'bot-pill ' + (s.muted ? 'muted' : 'on');
+      pill.textContent = s.muted ? '● Đang Mute (NV trực)' : '● Bot đang mở';
+    }
+
+    function renderMessages() {
+      const stream = document.getElementById('chatStream');
+      stream.innerHTML = '';
+      const list = activeId === STAFF_ID ? staffMessages : (getActiveSession()?.messages || []);
+      for (const m of list) {
+        const row = document.createElement('div');
+        row.className = `msg-row ${m.role || 'sys'}`;
+        const bubble = document.createElement('div');
+        bubble.className = 'bubble';
+        bubble.innerHTML = linkify(m.text || '');
+        row.appendChild(bubble);
+
+        if (Array.isArray(m.images) && m.images.length > 0) {
+          const imgsWrap = document.createElement('div');
+          imgsWrap.className = 'msg-imgs';
+          for (const url of m.images) {
+            const img = document.createElement('img');
+            img.src = url;
+            img.alt = 'product';
+            img.onclick = () => openLightbox(url);
+            imgsWrap.appendChild(img);
+          }
+          row.appendChild(imgsWrap);
+        }
+        if (m.shopeeLinksStripped) {
+          const note = document.createElement('div');
+          note.className = 'shopee-strip-note';
+          note.textContent = '🛡️ Shopee Guard: Đã tự động gỡ link ngoài sàn (sandoutfit.com)';
+          row.appendChild(note);
+        }
+        if (m.isHandoff && m.reopenThreadId) {
+          const btn = document.createElement('button');
+          btn.className = 'btn-xs primary';
+          btn.style.marginTop = '6px';
+          btn.textContent = '▶️ Mở lại bot (/bot on) cho phiên này';
+          btn.onclick = () => simulateStaffForThread(m.reopenThreadId, '/bot on');
+          row.appendChild(btn);
+        }
+        const tm = document.createElement('div');
+        tm.className = 'msg-time';
+        tm.textContent = m.time || '';
+        row.appendChild(tm);
+        stream.appendChild(row);
+      }
+      stream.scrollTop = stream.scrollHeight;
+    }
+
+    function renderRightPanel() {
+      const s = getActiveSession();
+      if (activeId === STAFF_ID || !s) {
+        document.getElementById('infoName').textContent = 'Nhóm Nhân Viên';
+        document.getElementById('infoChannel').textContent = 'Nội bộ';
+        document.getElementById('infoPageLabel').textContent = 'STAFF_GROUP_LOCAL';
+        document.getElementById('infoThreadId').textContent = STAFF_ID;
+        document.getElementById('infoMuted').textContent = 'Không áp dụng';
+        document.getElementById('infoLinkPolicy').textContent = 'Không giới hạn';
+        document.getElementById('sessionTagChips').innerHTML = '';
+        document.getElementById('debugPre').textContent = 'Chọn 1 hội thoại khách để xem RAG & Outbound Inspector.';
+        return;
+      }
+      const ch = s.channel || 'zalo_oa';
+      const pm = PLATFORM_META[ch] || PLATFORM_META.zalo_oa;
+      document.getElementById('infoName').textContent = s.name || s.id;
+      document.getElementById('infoChannel').textContent = pm.name;
+      document.getElementById('infoPageLabel').textContent = s.pageLabel || pm.name;
+      document.getElementById('infoThreadId').textContent = s.id;
+      document.getElementById('infoMuted').textContent = s.muted ? 'Đang Mute (NV tiếp quản)' : 'Bot đang mở';
+      document.getElementById('infoLinkPolicy').textContent = ch === 'shopee' ? '🚫 Cấm link ngoài (Đã khóa)' : '✅ Cho phép link sandoutfit.com';
+
+      const curTags = sessionTags[s.id] || [];
+      document.getElementById('sessionTagChips').innerHTML = TAG_OPTIONS.map((t) =>
+        `<button type="button" class="tag-chip ${curTags.includes(t) ? 'active' : ''}" onclick="toggleSessionTag('${escHtml(s.id)}','${escHtml(t)}')">${escHtml(t)}</button>`
+      ).join('');
+
+      document.getElementById('debugPre').textContent = s.lastDebug
+        ? JSON.stringify(s.lastDebug, null, 2)
+        : 'Chưa có dữ liệu debug cho phiên này.';
+    }
+
+    function toggleSessionTag(tid, tag) {
+      const list = new Set(sessionTags[tid] || []);
+      if (list.has(tag)) list.delete(tag); else list.add(tag);
+      sessionTags[tid] = [...list];
+      persistSessionTags();
+      renderAll();
+    }
+
+    function renderAll() {
+      renderSidebar();
+      renderHeader();
+      renderMessages();
+      renderRightPanel();
+      persistSessions();
+    }
+
+    function switchChat(id) {
+      activeId = id;
+      if (id === STAFF_ID) staffUnread = 0;
+      else {
+        const s = sessions.find((x) => x.id === id);
+        if (s && s.isRemote && !s.messagesLoaded) loadRemoteMessages(id);
+      }
+      renderAll();
+    }
+
+    function createCustomerSession() {
+      const ch = document.getElementById('newSessionChannelSelect').value || 'zalo_oa';
+      const pm = PLATFORM_META[ch] || PLATFORM_META.zalo_oa;
+      const prefix = { facebook: 'fb', zalo_oa: 'zoa', zalo_personal: 'zlp', tiktok: 'tt', shopee: 'shp', website: 'web' }[ch] || 'zoa';
+      const num = sessions.length + 1;
+      const id = `${prefix}_sim_${Date.now().toString(36)}_${num}`;
+      const pg = SHOP_PAGES.find((p) => p.channel === ch);
+      sessions.unshift({
+        id,
+        name: `Khách ${pm.badge} #${num}`,
+        channel: ch,
+        pageLabel: pg ? pg.name : pm.name,
+        muted: false,
+        messages: [{ role: 'sys', text: `Phiên mới trên kênh ${pm.name}.`, time: nowStr() }],
+        lastBotText: '',
+        lastDebug: null
+      });
+      activeId = id;
+      renderAll();
+    }
+
+    /* === SESSION DELETION (COMPATIBLE WITH TEST #47) === */
+    function closeDeleteModal() {
+      document.getElementById('deleteModal').classList.remove('open');
+      document.getElementById('delBulkList').style.display = 'none';
+    }
+    function openDeleteModal({ title, desc, buttons, bulkItems = null }) {
+      document.getElementById('delModalTitle').textContent = title;
+      document.getElementById('delModalDesc').textContent = desc;
+      const bulkEl = document.getElementById('delBulkList');
+      if (Array.isArray(bulkItems) && bulkItems.length > 0) {
+        bulkEl.style.display = 'block';
+        bulkEl.innerHTML = bulkItems.map((s) =>
+          `<label style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #F1F5F9;font-size:12.5px;">
+            <input type="checkbox" class="bulk-del-cb" value="${escHtml(s.id)}" checked />
+            <span>${escHtml(s.name || s.id)} (${escHtml(PLATFORM_META[s.channel || 'zalo_oa']?.badge || '')})</span>
+          </label>`
+        ).join('');
+      } else {
+        bulkEl.style.display = 'none';
+      }
+      const act = document.getElementById('delModalActions');
+      act.innerHTML = '';
+      for (const b of buttons) {
+        const btn = document.createElement('button');
+        btn.className = 'btn-md ' + (b.cls || '');
+        btn.textContent = b.label;
+        btn.onclick = b.onClick;
+        act.appendChild(btn);
+      }
+      document.getElementById('deleteModal').classList.add('open');
+    }
+
+    function requestDeleteSession(id) {
+      const s = sessions.find((x) => x.id === id);
+      if (!s) return;
+      const buttons = [
+        { label: 'Hủy', onClick: closeDeleteModal },
+        {
+          label: 'Xóa cục bộ (An toàn)',
+          cls: 'primary',
+          onClick: async () => { closeDeleteModal(); await deleteSessions([id], { includeRemote: false, hideRemoteLocally: true }); }
+        }
+      ];
+      if (settings.supabaseUrl && settings.supabaseKey) {
+        buttons.push({
+          label: 'Xóa cả trên Supabase',
+          cls: 'danger',
+          onClick: async () => { closeDeleteModal(); await deleteSessions([id], { includeRemote: true, hideRemoteLocally: true }); }
+        });
+      }
+      openDeleteModal({
+        title: `Xóa phiên "${s.name || s.id}"?`,
+        desc: 'Xóa cục bộ chỉ dọn khỏi máy này (và ẩn khỏi danh sách nếu phiên đó nằm trên Supabase). Không ảnh hưởng khách thật.',
+        buttons
+      });
+    }
+
+    function openBulkDeleteModal() {
+      if (sessions.length === 0) return;
+      const getChecked = () => [...document.querySelectorAll('.bulk-del-cb:checked')].map((el) => el.value);
+      const buttons = [
+        { label: 'Hủy', onClick: closeDeleteModal },
+        {
+          label: 'Xóa các phiên đã chọn (Cục bộ)',
+          cls: 'danger',
+          onClick: async () => {
+            const ids = getChecked();
+            closeDeleteModal();
+            if (ids.length) await deleteSessions(ids, { includeRemote: false, hideRemoteLocally: true });
+          }
+        }
+      ];
+      openDeleteModal({
+        title: '🗑️ Dọn nhiều phiên hội thoại',
+        desc: 'Chọn các phiên thử nghiệm muốn xóa khỏi simulator:',
+        bulkItems: sessions,
+        buttons
+      });
+    }
+
+    async function deleteSessions(ids, { includeRemote = false, hideRemoteLocally = true } = {}) {
+      try {
+        await fetch('/api/sessions/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...sbHeaders() },
+          body: JSON.stringify({ threadIds: ids, includeRemote, supabaseUrl: settings.supabaseUrl, supabaseKey: settings.supabaseKey })
+        });
+      } catch {}
+      const idSet = new Set(ids);
+      if (hideRemoteLocally) {
+        for (const id of ids) hiddenThreadIds.add(id);
+        persistHiddenThreads();
+      }
+      sessions = sessions.filter((s) => !idSet.has(s.id));
+      ensureAtLeastOneSession();
+      if (!sessions.some((s) => s.id === activeId) && activeId !== STAFF_ID) activeId = sessions[0].id;
+      renderAll();
+    }
+
+    function unhideAllRemoteSessions() {
+      hiddenThreadIds.clear();
+      persistHiddenThreads();
+      syncFromSupabase(true);
+    }
+
+    /* === COMPOSER & SENDING === */
+    function setComposerMode(m) {
+      composerMode = m;
+      document.getElementById('modeCustBtn').className = m === 'customer' ? 'active cust' : '';
+      document.getElementById('modeStaffBtn').className = m === 'staff' ? 'active staff' : '';
+      document.getElementById('msgInput').placeholder = m === 'staff'
+        ? 'Nhập tin nhân viên gõ tay (sẽ kích hoạt Auto-Mute 12h)...'
+        : 'Nhập tin nhắn khách hàng hoặc Ctrl+V dán ảnh...';
+    }
+    function quickAsk(txt) {
+      setComposerMode('customer');
+      document.getElementById('msgInput').value = txt;
+      sendMessage();
+    }
+    function readImageFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        const m = dataUrl.match(/^data:(image\/[^;]+);base64,(.+)$/);
+        if (m) {
+          pendingImageMime = m[1];
+          pendingImageBase64 = m[2];
+          pendingImageDataUrl = dataUrl;
+          document.getElementById('pendingImgPreview').src = dataUrl;
+          document.getElementById('pendingImgBar').classList.add('show');
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+    function handleFilePick(e) { if (e.target.files?.[0]) readImageFile(e.target.files[0]); }
+    function clearPendingImage() {
+      pendingImageBase64 = '';
+      pendingImageDataUrl = '';
+      document.getElementById('pendingImgBar').classList.remove('show');
+      document.getElementById('imgFileInput').value = '';
+    }
+    document.addEventListener('paste', (e) => {
+      if (activeTab !== 'conv') return;
+      const items = e.clipboardData?.items || [];
+      for (const it of items) {
+        if (it.type.startsWith('image/')) { readImageFile(it.getAsFile()); break; }
+      }
+    });
+
+    async function sendMessage() {
+      const s = getActiveSession();
+      if (!s || isSending) return;
+      const input = document.getElementById('msgInput');
+      const txt = input.value.trim();
+      if (!txt && !pendingImageBase64) return;
+      if (composerMode === 'staff') {
+        input.value = '';
+        await simulateStaff(txt);
+        return;
+      }
+      const imgData = pendingImageDataUrl;
+      const imgB64 = pendingImageBase64;
+      const imgMime = pendingImageMime;
+      const mockType = document.getElementById('mockPhotoTypeSelect')?.value || 'sand_outfit';
+      input.value = '';
+      clearPendingImage();
+      s.messages.push({ role: 'user', text: txt || '📷 [Ảnh khách gửi]', images: imgData ? [imgData] : [], time: nowStr() });
+      renderAll();
+      await dispatchTurn(s, { text: txt, isSelf: false, imageBase64: imgB64, imageMimeType: imgMime, mockPhotoType: mockType });
+    }
+
+    async function simulateStaff(text) {
+      const s = getActiveSession();
+      if (!s || !text) return;
+      s.messages.push({ role: 'staff', text: `🧑‍💼 Nhân viên: ${text}`, time: nowStr() });
+      renderAll();
+      await dispatchTurn(s, { text, isSelf: true });
+    }
+    async function simulateStaffForThread(threadId, text) {
+      const s = sessions.find((x) => x.id === threadId);
+      if (!s) return;
+      s.messages.push({ role: 'staff', text: `🧑‍💼 Nhân viên: ${text}`, time: nowStr() });
+      await dispatchTurn(s, { text, isSelf: true });
+      switchChat(threadId);
+    }
+    async function testEchoLoop() {
+      const s = getActiveSession();
+      if (!s || !s.lastBotText) return alert('Hãy nhắn để bot trả lời ít nhất 1 câu trước khi test Echo Guard!');
+      s.messages.push({ role: 'sys', text: '🔁 Đang giả lập echo tin nhắn bot vừa gửi với isSelf: true...', time: nowStr() });
+      await dispatchTurn(s, { text: s.lastBotText, isSelf: true });
+    }
+    async function resetCurrentSession() {
+      const s = getActiveSession();
+      if (!s) return;
+      await fetch('/api/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ threadId: s.id }) });
+      s.muted = false;
+      s.messages = [{ role: 'sys', text: '🔄 Đã reset phiên hội thoại.', time: nowStr() }];
+      s.lastDebug = null;
+      renderAll();
+    }
+
+    async function dispatchTurn(session, extra) {
+      isSending = true;
+      document.getElementById('sendBtn').disabled = true;
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            channel: session.channel || 'zalo_oa',
+            pageLabel: session.pageLabel || '',
+            threadId: session.id,
+            senderName: session.name,
+            staffThreadId: 'STAFF_GROUP_LOCAL',
+            engine: settings.engine,
+            apiKey: settings.engine === 'gemini' ? settings.apiKey : '',
+            model: settings.model,
+            supabaseUrl: settings.supabaseUrl || '',
+            supabaseKey: settings.supabaseKey || '',
+            ...extra
+          })
+        });
+        const data = await res.json();
+        session.muted = Boolean(data.state?.mutedThreads?.[session.id]);
+        session.lastDebug = { ...(data.debug || {}), outboundPayload: data.outboundPayload || null };
+
+        if (data.status === 'replied') {
+          session.lastBotText = data.replyText;
+          session.messages.push({
+            role: 'bot',
+            text: data.replyText,
+            images: data.imageUrls || [],
+            shopeeLinksStripped: Boolean(data.outboundPayload?.externalLinksStripped || (session.channel === 'shopee')),
+            time: nowStr()
+          });
+        } else if (data.status === 'silent_handoff') {
+          session.messages.push({ role: 'sys', text: '🔇 Bot IM LẶNG hoàn toàn với khách (SILENT_HANDOFF) & đã chuyển sang Nhóm NV.', time: nowStr() });
+          if (data.staffNotice?.staffMessage) {
+            staffMessages.push({ role: 'bot', isHandoff: true, text: data.staffNotice.staffMessage, reopenThreadId: session.id, time: nowStr() });
+            if (activeId !== STAFF_ID) staffUnread += 1;
+          }
+        } else {
+          session.messages.push({ role: 'sys', text: `🛡️ Bộ lọc chặn (${data.status}): ${data.debug?.gate || ''}`, time: nowStr() });
+        }
+      } catch (err) {
+        session.messages.push({ role: 'sys', text: 'Lỗi simulator: ' + err.message, time: nowStr() });
+      } finally {
+        isSending = false;
+        document.getElementById('sendBtn').disabled = false;
+        refreshHandoffs();
+        renderAll();
+      }
+    }
+
+    /* === SUPABASE, HANDOFFS, CATALOG & AI SETTINGS === */
+    function sbHeaders() {
+      const h = {};
+      if (settings.supabaseUrl) h['x-supabase-url'] = settings.supabaseUrl;
+      if (settings.supabaseKey) h['x-supabase-key'] = settings.supabaseKey;
+      return h;
+    }
+    function fmtIsoTime(iso) {
+      if (!iso) return nowStr();
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? nowStr() : d.toTimeString().slice(0, 5);
+    }
+    function cleanDisplayText(raw) {
+      return String(raw || '').replace(/\n?\[Khách gửi ảnh[^\]]*\]/gi, '\n📷 [Ảnh khách gửi]').trim();
+    }
+    async function loadRemoteMessages(threadId) {
+      const s = sessions.find((x) => x.id === threadId);
+      if (!s) return;
+      try {
+        const r = await fetch(`/api/messages?threadId=${encodeURIComponent(threadId)}&limit=60`, { headers: sbHeaders() });
+        if (!r.ok) return;
+        const d = await r.json();
+        const rows = Array.isArray(d.items) ? d.items : [];
+        s.messages = rows.length
+          ? rows.map((m) => ({
+              role: m.role === 'user' ? 'user' : m.role === 'model' ? 'bot' : 'sys',
+              text: m.role === 'system' && m.text === 'SILENT_HANDOFF' ? '🔇 Bot IM LẶNG hoàn toàn với khách (SILENT_HANDOFF).' : cleanDisplayText(m.text),
+              images: Array.isArray(m.images) ? m.images : [],
+              time: fmtIsoTime(m.createdAt)
+            }))
+          : [{ role: 'sys', text: 'Chưa có tin nhắn.', time: nowStr() }];
+        s.messagesLoaded = true;
+        renderAll();
+      } catch {}
+    }
+
+    async function syncFromSupabase(interactive = false) {
+      const btn = document.getElementById('syncSbBtn');
+      if (btn) btn.textContent = '⏳ Đang tải...';
+      try {
+        const headers = sbHeaders();
+        const [rInfo, rConv] = await Promise.all([fetch('/api/info', { headers }), fetch('/api/conversations?limit=30', { headers })]);
+        if (rInfo.ok) serverInfo = await rInfo.json();
+        if (rConv.ok) {
+          const d = await rConv.json();
+          if (interactive && d.source !== 'supabase' && !serverInfo.hasEnvSupabase) {
+            switchTab('ai');
+            alert('Bạn chưa nhập SUPABASE_URL và Key! Hãy dán vào mục Công cụ AI rồi bấm Lưu.');
+            return;
+          }
+          for (const rc of (d.items || [])) {
+            if (hiddenThreadIds.has(rc.threadId)) continue;
+            const existing = sessions.find((x) => x.id === rc.threadId);
+            if (existing) {
+              existing.name = rc.senderName || existing.name;
+              existing.channel = rc.channel || existing.channel || 'zalo_oa';
+              existing.muted = Boolean(rc.muted);
+              existing.isRemote = rc.source === 'supabase';
+              existing.messagesLoaded = false;
+            } else {
+              sessions.push({
+                id: rc.threadId,
+                name: rc.senderName || rc.threadId,
+                channel: rc.channel || 'zalo_oa',
+                pageLabel: rc.pageLabel || '',
+                messages: [{ role: 'sys', text: `☁️ Đã nạp hội thoại từ ${rc.source === 'supabase' ? 'Supabase' : 'SQLite'}.`, time: fmtIsoTime(rc.updatedAt) }],
+                muted: Boolean(rc.muted),
+                isRemote: rc.source === 'supabase',
+                messagesLoaded: false,
+                lastBotText: '',
+                lastDebug: rc.activeProduct ? { activeMemory: `${rc.activeSku || ''} ${rc.activeProduct.sn || rc.activeProduct.n || ''}`.trim() } : null
+              });
+            }
+          }
+        }
+        renderAll();
+      } catch {} finally { if (btn) btn.textContent = '☁️ Supabase'; }
+    }
+
+    async function refreshHandoffs() {
+      try {
+        const r = await fetch('/api/handoffs?limit=30', { headers: sbHeaders() });
+        if (!r.ok) return;
+        const d = await r.json();
+        const items = d.items || [];
+        document.getElementById('navHandoffCount').textContent = String(items.filter((x) => x.status !== 'done').length);
+        const body = document.getElementById('handoffTableBody');
+        body.innerHTML = items.length ? items.map((h) => `
+          <tr>
+            <td>${escHtml(fmtIsoTime(h.createdAt || h.created_at))}</td>
+            <td><strong>${escHtml(h.senderName || h.sender_name || h.threadId || h.thread_id)}</strong><br/><small style="color:var(--muted);">${escHtml(h.threadId || h.thread_id || '')}</small></td>
+            <td>${escHtml(h.sampleSummary || h.sample_summary || h.activeSku || '—')}</td>
+            <td>${escHtml(h.customerRequest || h.customer_request || '')}</td>
+            <td><span class="plat-badge" style="background:${h.status === 'done' ? '#059669' : '#D97706'};">${escHtml(h.status || 'open')}</span></td>
+            <td>${h.status !== 'done' ? `<button class="btn-xs primary" onclick="updateHandoffStatusUi(${h.id}, 'done')">✓ Đã chốt</button>` : 'Hoàn tất'}</td>
+          </tr>`).join('') : '<tr><td colspan="6" style="color:var(--muted);">Chưa có phiếu bàn giao nào.</td></tr>';
+      } catch {}
+    }
+
+    async function updateHandoffStatusUi(id, status) {
+      await fetch('/api/handoffs/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, status, supabaseUrl: settings.supabaseUrl, supabaseKey: settings.supabaseKey })
+      });
+      refreshHandoffs();
+    }
+
+    function selectEngine(eng) {
+      settings.engine = eng === 'gemini' ? 'gemini' : 'mock';
+      document.getElementById('engMockBtn').className = 'btn-md ' + (settings.engine === 'mock' ? 'primary' : '');
+      document.getElementById('engGeminiBtn').className = 'btn-md ' + (settings.engine === 'gemini' ? 'primary' : '');
+      renderHeader();
+    }
+
+    async function saveSettings() {
+      settings.model = document.getElementById('setModel').value;
+      settings.apiKey = document.getElementById('setApiKey').value.trim();
+      settings.supabaseUrl = document.getElementById('setSbUrl').value.trim();
+      settings.supabaseKey = document.getElementById('setSbKey').value.trim();
+      localStorage.setItem('sand_sim_settings', JSON.stringify(settings));
+      renderHeader();
+      refreshHealth();
+      alert('Đã lưu cấu hình AI cục bộ trên trình duyệt.');
+    }
+
+    async function testSupabaseConn() {
+      const url = document.getElementById('setSbUrl').value.trim() || settings.supabaseUrl;
+      const key = document.getElementById('setSbKey').value.trim() || settings.supabaseKey;
+      const r = await fetch('/api/supabase/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ supabaseUrl: url, supabaseKey: key }) });
+      const d = await r.json();
+      document.getElementById('sbTestMsg').innerHTML = d.ok
+        ? '<span style="color:var(--green);font-weight:700;">✅ Kết nối Supabase thành công!</span>'
+        : `<span style="color:var(--red);">❌ ${escHtml(d.error || 'Chưa kết nối được')}</span>`;
+    }
+
+    async function refreshHealth() {
+      try {
+        const r = await fetch('/api/health', { headers: sbHeaders() });
+        const d = await r.json();
+        document.getElementById('healthCardBody').innerHTML = `
+          <div>• Kiến trúc: <strong>Thuần Node.js (${d.noN8n ? 'Zero n8n ✅' : ''})</strong></div>
+          <div>• Số kênh hỗ trợ: <strong>${d.channelsCount} nền tảng độc lập</strong></div>
+          <div>• Kho sản phẩm RAG: <strong>${d.catalog?.productsCount || 0} SP / ${d.catalog?.collectionsCount || 0} danh mục</strong></div>
+          <div>• Visual Search (3457): <strong>${d.visualSearch?.ok ? `✅ Sẵn sàng (${d.visualSearch.indexedCount} vector)` : '⏳ Chưa bật'}</strong></div>
+          <div>• Bộ nhớ: <strong>${escHtml(d.memory?.backend || '')} (${d.memory?.storedMessages || 0} tin nhắn)</strong></div>`;
+      } catch {}
+    }
+
+    async function loadCatalog(offset = 0) {
+      const q = document.getElementById('catQueryInput')?.value.trim() || '';
+      const maxPrice = document.getElementById('catMaxPriceInput')?.value.trim() || '';
+      const r = await fetch(`/api/catalog?q=${encodeURIComponent(q)}&maxPrice=${encodeURIComponent(maxPrice)}&limit=16&offset=${offset}`);
+      const d = await r.json();
+      document.getElementById('catStatsBar').textContent = `Tìm thấy ${d.total} mẫu phù hợp (đang hiển thị ${d.items?.length || 0} mẫu)`;
+      document.getElementById('catGrid').innerHTML = (d.items || []).map((p) => `
+        <div class="cat-card">
+          ${p.imageUrl ? `<img src="${escHtml(p.imageUrl)}" alt="${escHtml(p.shortName)}" onclick="openLightbox('${escHtml(p.imageUrl)}')" />` : ''}
+          <div class="cat-card-body">
+            <div style="font-weight:700;font-size:12.5px;">${escHtml(p.shortName)}</div>
+            <div style="font-size:11px;color:var(--muted);">${escHtml(p.sku)} • ${escHtml(p.category)}</div>
+            <div style="color:var(--blue);font-weight:700;">Thuê: ${escHtml(p.shortPrice)}</div>
+            <a href="${escHtml(p.productUrl)}" target="_blank" style="font-size:11.5px;color:#0F766E;">Xem trên web ↗</a>
+          </div>
+        </div>`).join('');
+    }
+    function exportQaLogs() { window.open('/api/export-logs', '_blank'); }
+
+    /* === TAB 4: 6 CONNECTOR RIÊNG BIỆT === */
+    async function loadChannelsMeta() {
+      try {
+        const r = await fetch('/api/channels');
+        if (r.ok) catalogMeta = await r.json();
+      } catch {}
+    }
+
+    function isChannelConfigured(chMeta) {
+      const cfg = channelConfigs[chMeta.id] || {};
+      return (chMeta.fields || []).filter((f) => f.required).every((f) => String(cfg[f.key] || '').trim().length > 0);
+    }
+
+    function renderChannelsTab() {
+      const channels = catalogMeta.channels || [];
+      const sb = document.getElementById('connSidebar');
+      sb.innerHTML = channels.map((c) => {
+        const ready = isChannelConfigured(c);
+        return `
+          <button class="conn-nav-btn ${activeConnId === c.id ? 'active' : ''}" onclick="selectConnector('${c.id}')">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              <span class="plat-badge plat-${c.id}">${escHtml(c.badge)}</span>
+              <div style="min-width:0;">
+                <div style="font-weight:700;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(c.name)}</div>
+                <div style="font-size:10.5px;color:var(--muted);">${c.sapoParallel ? 'Chạy song song Sapo OK' : '⚠️ Xung đột Sapo'}</div>
+              </div>
+            </div>
+            <span class="conn-status-dot ${ready ? 'ready' : ''}" title="${ready ? 'Đã lưu cấu hình Local' : 'Chưa nhập đủ Key'}"></span>
+          </button>`;
+      }).join('');
+
+      const c = channels.find((x) => x.id === activeConnId) || channels[0];
+      if (!c) return;
+      const cfg = channelConfigs[c.id] || {};
+      const warnHtml = c.rules?.warning
+        ? `<div class="conn-banner warn">⚠️ ${escHtml(c.rules.warning)}</div>`
+        : `<div class="conn-banner ok">✅ ${escHtml(c.name)} có thể chạy song song hoặc độc lập thay Sapo. Độ khó lấy key: <strong>${escHtml(c.difficulty)}</strong>.</div>`;
+
+      const fieldsHtml = (c.fields || []).map((f) => `
+        <div class="field-group">
+          <label><span>${escHtml(f.label)}</span>${f.required ? '<span class="req">* Bắt buộc</span>' : '<span style="font-size:11px;color:var(--muted);">Tùy chọn</span>'}</label>
+          <div class="field-input-wrap">
+            <input type="${f.type === 'password' ? 'password' : 'text'}" id="cfg_${c.id}_${f.key}"
+              value="${escHtml(cfg[f.key] || '')}" placeholder="${escHtml(f.placeholder || '')}" />
+            ${f.type === 'password' ? `<button type="button" class="btn-xs" onclick="toggleFieldVis('cfg_${c.id}_${f.key}')">👁️</button>` : ''}
+          </div>
+          <div class="field-hint">${escHtml(f.hint || '')}</div>
+        </div>`).join('');
+
+      const embedBlock = c.id === 'website'
+        ? `<div style="margin-top:12px;">
+            <label style="font-weight:700;font-size:12px;display:block;margin-bottom:4px;">Mã nhúng Widget lên Website sandoutfit.com:</label>
+            <pre class="debug-pre" style="max-height:110px;">${escHtml(catalogMeta.websiteEmbedSnippet || '')}</pre>
+          </div>` : '';
+
+      document.getElementById('connMain').innerHTML = `
+        <div class="page-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="plat-badge plat-${c.id}" style="font-size:12px;padding:4px 9px;">${escHtml(c.badge)}</span>
+              <h3 style="margin:0;">${escHtml(c.name)} — Cấu hình Connector Độc lập</h3>
+            </div>
+            <span style="font-size:12px;color:var(--muted);">Max ảnh: ${c.rules?.maxImages || 4} • Link ngoài: ${c.rules?.allowExternalLinks === false ? 'Cấm (Auto-strip)' : 'Cho phép'}</span>
+          </div>
+          ${warnHtml}
+          <label style="font-weight:700;font-size:12px;display:block;margin-bottom:4px;">Webhook URL cục bộ (khi lên server HTTPS chỉ cần trỏ domain về path này):</label>
+          <div class="webhook-box">
+            <code>${escHtml(c.webhookUrl)}</code>
+            <button class="btn-xs" onclick="copyText('${escHtml(c.webhookUrl)}')">📋 Copy</button>
+          </div>
+
+          <div class="conn-grid-2">
+            <div>
+              <h4 style="font-size:13.5px;margin-bottom:10px;">🔑 Thông số kết nối riêng cho ${escHtml(c.shortLabel)}</h4>
+              ${fieldsHtml}
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+                <button class="btn-md" onclick="validateCurrentChannel('${c.id}')">✅ Kiểm tra cấu hình</button>
+                <button class="btn-md primary" onclick="saveCurrentChannel('${c.id}')">💾 Lưu cấu hình (Local)</button>
+              </div>
+              <div id="connValidateMsg" style="margin-top:10px;font-size:12.5px;"></div>
+            </div>
+
+            <div>
+              <h4 style="font-size:13.5px;margin-bottom:8px;">📋 Hướng dẫn lấy Key &amp; Kết nối từng bước</h4>
+              <ol class="step-ol">
+                ${(c.setupSteps || []).map((st) => `<li>${escHtml(st)}</li>`).join('')}
+              </ol>
+              ${embedBlock}
+
+              <div style="margin-top:16px;padding:12px;border:1px solid #BFDBFE;background:#EFF6FF;border-radius:9px;">
+                <h4 style="font-size:13px;margin-bottom:8px;">🧪 Gửi Webhook giả lập qua Connector ${escHtml(c.shortLabel)}</h4>
+                <input id="simTestMsg" value="${c.id === 'shopee' ? 'có bà ba đỏ không shop' : 'dạ bên shop có tứ thân không ạ'}"
+                  style="width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:6px;margin-bottom:8px;font-size:12.5px;" />
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button class="btn-md primary" onclick="runChannelSimulation('${c.id}', false)">▶️ Giả lập khách nhắn</button>
+                  <button class="btn-md" onclick="runChannelSimulation('${c.id}', true)">🧑‍💼 Giả lập NV Echo (Mute 12h)</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          ${simWebhookResult && simWebhookResult.channel === c.id ? `
+            <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:14px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <strong style="font-size:13px;">🔎 Kết quả Webhook Payload &amp; Phản hồi Outbound chuẩn ${escHtml(c.name)}</strong>
+                <button class="btn-xs primary" onclick="openSimulatedThread('${escHtml(simWebhookResult.normalizedEvent?.threadId || '')}')">Mở hội thoại này trong Hub →</button>
+              </div>
+              <div class="conn-grid-2">
+                <div>
+                  <div style="font-size:11.5px;font-weight:700;margin-bottom:4px;">1. Incoming Webhook từ ${escHtml(c.shortLabel)}:</div>
+                  <pre class="debug-pre">${escHtml(JSON.stringify(simWebhookResult.incomingPayload, null, 2))}</pre>
+                </div>
+                <div>
+                  <div style="font-size:11.5px;font-weight:700;margin-bottom:4px;">2. Outbound API Payload bot sẽ gửi:</div>
+                  <pre class="debug-pre">${escHtml(JSON.stringify(simWebhookResult.outboundPayload || simWebhookResult.turnResult, null, 2))}</pre>
+                </div>
+              </div>
+            </div>` : ''}
+        </div>`;
+    }
+
+    function selectConnector(id) { activeConnId = id; renderChannelsTab(); }
+    function toggleFieldVis(inputId) {
+      const el = document.getElementById(inputId);
+      if (el) el.type = el.type === 'password' ? 'text' : 'password';
+    }
+    function copyText(txt) { navigator.clipboard?.writeText(txt); }
+    function readChannelFormValues(chId) {
+      const c = (catalogMeta.channels || []).find((x) => x.id === chId);
+      const out = {};
+      for (const f of (c?.fields || [])) {
+        out[f.key] = document.getElementById(`cfg_${chId}_${f.key}`)?.value.trim() || '';
+      }
+      return out;
+    }
+    async function validateCurrentChannel(chId) {
+      const config = readChannelFormValues(chId);
+      const r = await fetch('/api/channels/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channel: chId, config, testRefresh: chId === 'zalo_oa' })
+      });
+      const d = await r.json();
+      const msgEl = document.getElementById('connValidateMsg');
+      msgEl.innerHTML = d.ok
+        ? `<div class="conn-banner ok" style="margin:0;">✅ ${escHtml(d.message)}${d.oauthRefreshCheck ? `<br/><small>${escHtml(d.oauthRefreshCheck.note)}</small>` : ''}</div>`
+        : `<div class="conn-banner warn" style="margin:0;">❌ ${escHtml(d.message)}</div>`;
+    }
+    function saveCurrentChannel(chId) {
+      channelConfigs[chId] = readChannelFormValues(chId);
+      persistChannelConfigs();
+      renderChannelsTab();
+      document.getElementById('connValidateMsg').innerHTML = '<div class="conn-banner ok" style="margin:0;">💾 Đã lưu cấu hình kênh vào trình duyệt (không ghi ra file git).</div>';
+    }
+    async function runChannelSimulation(chId, isStaffEcho) {
+      const text = document.getElementById('simTestMsg')?.value.trim() || 'có bà ba đỏ không';
+      const tid = `${chId}_webhook_demo_1`;
+      const r = await fetch('/api/channels/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel: chId,
+          threadId: tid,
+          senderName: `Khách ${PLATFORM_META[chId]?.badge || chId} Webhook`,
+          text,
+          isStaffEcho,
+          engine: settings.engine,
+          apiKey: settings.engine === 'gemini' ? settings.apiKey : '',
+          model: settings.model
+        })
+      });
+      const d = await r.json();
+      simWebhookResult = d;
+      const realTid = d.normalizedEvent?.threadId || tid;
+      let sess = sessions.find((s) => s.id === realTid);
+      if (!sess) {
+        sess = {
+          id: realTid,
+          name: d.normalizedEvent?.senderName || `Khách ${PLATFORM_META[chId]?.badge}`,
+          channel: chId,
+          pageLabel: PLATFORM_META[chId]?.name || chId,
+          muted: false,
+          messages: [],
+          lastBotText: '',
+          lastDebug: null
+        };
+        sessions.unshift(sess);
+      }
+      sess.muted = Boolean(d.turnResult?.state?.mutedThreads?.[realTid]);
+      sess.lastDebug = { ...(d.turnResult?.debug || {}), incomingPayload: d.incomingPayload, outboundPayload: d.outboundPayload };
+      if (isStaffEcho) {
+        sess.messages.push({ role: 'staff', text: `🧑‍💼 [Webhook Echo ${PLATFORM_META[chId]?.badge}]: ${text}`, time: nowStr() });
+        sess.messages.push({ role: 'sys', text: `🛡️ Bộ lọc chặn (${d.turnResult?.status}): Đã bật Auto-Mute 12h.`, time: nowStr() });
+      } else {
+        sess.messages.push({ role: 'user', text, time: nowStr() });
+        if (d.turnResult?.status === 'replied') {
+          sess.lastBotText = d.turnResult.replyText;
+          sess.messages.push({
+            role: 'bot',
+            text: d.turnResult.replyText,
+            images: d.turnResult.imageUrls || [],
+            shopeeLinksStripped: Boolean(d.outboundPayload?.externalLinksStripped || chId === 'shopee'),
+            time: nowStr()
+          });
+        }
+      }
+      persistSessions();
+      renderChannelsTab();
+    }
+    function openSimulatedThread(tid) {
+      if (tid && sessions.some((s) => s.id === tid)) activeId = tid;
+      switchTab('conv');
+      renderAll();
+    }
+
+    /* === INIT === */
+    (async function init() {
+      document.getElementById('setModel').value = settings.model;
+      document.getElementById('setApiKey').value = settings.apiKey;
+      document.getElementById('setSbUrl').value = settings.supabaseUrl;
+      document.getElementById('setSbKey').value = settings.supabaseKey;
+      selectEngine(settings.engine);
+      updatePagePickerSummary();
+      renderAll();
+      await loadChannelsMeta();
+      await syncFromSupabase(false);
+      await refreshHandoffs();
+      refreshHealth();
+    })();
+  </script>
+</body>
+</html>

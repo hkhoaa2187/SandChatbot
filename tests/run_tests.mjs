@@ -16,37 +16,30 @@ import {
   clearMemory
 } from '../memory_store.mjs';
 
+import {
+  VISION_PROMPT,
+  checkMuteAndEcho,
+  runPrefilter as coreRunPrefilter,
+  stripExternalLinksForPlatform,
+  parseAndSanitizeReply,
+  buildStaffNotice,
+  buildAgentSystemPrompt
+} from '../core_engine.mjs';
+
 const require = createRequire(import.meta.url);
 const WORKSPACE = process.cwd();
 const TEMP_STATE = path.join(WORKSPACE, 'bot_state_verify_tmp.json');
 
 try {
-  // 1. Validate workflow JSON & graph integrity (single clean source, no bloated activeVersion)
-  const wf = JSON.parse(fs.readFileSync(path.join(WORKSPACE, 'sandoutfit_zalo_chatbot.json'), 'utf8'));
-  const nodeNames = new Set(wf.nodes.map((n) => n.name));
-  assert.equal('activeVersion' in wf, false, 'Bloated duplicate activeVersion should be removed');
-  assert.equal(wf.nodes.length, 33);
-  const visNode = wf.nodes.find((n) => n.name === 'Gemini Vision (Phân tích ảnh)');
-  const llmNode = wf.nodes.find((n) => n.name === 'Google Gemini Chat Model');
-  assert.equal(visNode.parameters.modelId.value, 'models/gemini-3.5-flash-lite');
-  assert.equal(llmNode.parameters.modelName, 'models/gemini-3.5-flash-lite');
-
-  for (const [src, connObj] of Object.entries(wf.connections)) {
-    assert.ok(nodeNames.has(src), `Missing source node: ${src}`);
-    for (const branches of Object.values(connObj)) {
-      for (const branch of branches) {
-        for (const edge of branch) {
-          assert.ok(nodeNames.has(edge.node), `Missing target node: ${edge.node} from ${src}`);
-        }
-      }
-    }
-  }
-
-  const rawWfStr = JSON.stringify(wf);
-  assert.ok(!/\b557990\d{12,16}\b/.test(rawWfStr), 'Hardcoded test threadId still present!');
-  assert.ok(!rawWfStr.includes('staffThreadId = customerThreadId'), 'Dangerous staffThreadId fallback still present!');
-  assert.ok(!/@gmail\.com/i.test(rawWfStr), 'Personal email still in workflow JSON!');
-  console.log('[PASS] 1. Workflow JSON & 33-node graph integrity');
+  // 1. Validate core_engine.mjs integrity (Zero n8n runtime, zero PII leaks)
+  assert.equal(fs.existsSync(path.join(WORKSPACE, 'sandoutfit_zalo_chatbot.json')), false, 'sandoutfit_zalo_chatbot.json should be removed');
+  const coreSrc = fs.readFileSync(path.join(WORKSPACE, 'core_engine.mjs'), 'utf8');
+  assert.ok(!/\b557990\d{12,16}\b/.test(coreSrc), 'Hardcoded test threadId still present!');
+  assert.ok(!coreSrc.includes('staffThreadId = customerThreadId'), 'Dangerous staffThreadId fallback still present!');
+  assert.ok(!/@gmail\.com/i.test(coreSrc), 'Personal email still in core_engine.mjs!');
+  assert.ok(VISION_PROMPT.includes('is_outfit') && VISION_PROMPT.includes('is_sand_outfit'));
+  assert.ok(buildAgentSystemPrompt({}, { allowExternalLinks: false }).includes('SHOPEE'));
+  console.log('[PASS] 1. Pure Node.js core_engine.mjs integrity (Zero n8n & zero PII leaks)');
 
   // 2. Validate collections_map, rag_attributes_taxonomy, sandoutfit_rag_index
   const cols = JSON.parse(fs.readFileSync(path.join(WORKSPACE, 'collections_map.json'), 'utf8'));
@@ -58,53 +51,22 @@ try {
   assert.ok(ragIndex.length >= 5500);
   console.log(`[PASS] 2. RAG data valid (${cols.length} collections, ${taxonomy.categories_tree.length} groups, ${ragIndex.length} indexed products)`);
 
-  const getNode = (name) => wf.nodes.find((n) => n.name === name);
   const skillMd = fs.readFileSync(path.join(WORKSPACE, 'skill.md'), 'utf8');
   const dataCompanyMd = fs.readFileSync(path.join(WORKSPACE, 'data_company.md'), 'utf8');
   const staticStore = { mutedThreads: {}, queues: {}, recentBotReplies: {}, lastTopK: {}, pendingHandoff: {} };
 
-  function runCode(nodeName, { items, nodeMap = {}, envOverrides = {} }) {
-    const rawCode = getNode(nodeName).parameters.jsCode.replaceAll('/home/node/.n8n/bot_state.json', TEMP_STATE.replace(/\\/g, '/'));
-    const mergedOverrides = { SAND_SIMULATOR_MANAGES_SUPABASE: '1', ...envOverrides };
-    const saved = {};
-    for (const [k, v] of Object.entries(mergedOverrides)) {
-      saved[k] = process.env[k];
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-    try {
-      const fn = new Function('require', '$input', '$', '$getWorkflowStaticData', '$json', 'process', rawCode);
-      return fn(
-        require,
-        { all: () => items, first: () => items[0] },
-        (n) => ({ first: () => ({ json: nodeMap[n] ?? {} }), item: { json: nodeMap[n] ?? {} } }),
-        () => staticStore,
-        items[0]?.json || {},
-        process
-      );
-    } finally {
-      for (const [k, v] of Object.entries(saved)) {
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
-      }
-    }
-  }
-
-  function runPrefilter(chatInput, threadId = 'test-1') {
-    return runCode('Lọc Sản Phẩm Thông Minh (Pre-filter)', {
-      items: [{
-        json: {
-          threadId,
-          chatInput,
-          hasUserImage: false,
-          skillMd,
-          dataCompanyMd,
-          productsList: ragIndex,
-          collectionsMap: cols,
-          ragTaxonomy: taxonomy
-        }
-      }]
-    })[0].json;
+  function runPrefilter(chatInput, threadId = 'test-1', extra = {}) {
+    return coreRunPrefilter({
+      threadId,
+      chatInput,
+      hasUserImage: false,
+      skillMd,
+      dataCompanyMd,
+      productsList: ragIndex,
+      collectionsMap: cols,
+      ragTaxonomy: taxonomy,
+      ...extra
+    }, { stateFile: TEMP_STATE, staticStore });
   }
 
   // 3. "Dạ bên shop có tứ thân không ạ" -> GENERAL_CATEGORY
@@ -199,22 +161,11 @@ try {
   console.log('[PASS] 14. "dân tộc h mông nữ" -> 100% H\'Mông in 4-item page');
 
   // 15. Image search relaxation (e.g., Vision guesses "cotton" on red ba ba) + strict female gender exclusion
-  const rImgRelax = runCode('Lọc Sản Phẩm Thông Minh (Pre-filter)', {
-    items: [{
-      json: {
-        threadId: 'img-relax',
-        chatInput: 'tìm cho tôi mẫu này đi',
-        rawUserText: 'tìm cho tôi mẫu này đi',
-        visionKeywords: 'áo bà ba nữ đỏ cotton',
-        hasUserImage: true,
-        skillMd,
-        dataCompanyMd,
-        productsList: ragIndex,
-        collectionsMap: cols,
-        ragTaxonomy: taxonomy
-      }
-    }]
-  })[0].json;
+  const rImgRelax = runPrefilter('tìm cho tôi mẫu này đi', 'img-relax', {
+    rawUserText: 'tìm cho tôi mẫu này đi',
+    visionKeywords: 'áo bà ba nữ đỏ cotton',
+    hasUserImage: true
+  });
   assert.ok(rImgRelax.matchedCount >= 5, `Expected >=5 relaxed ba ba do nu matches, got ${rImgRelax.matchedCount}`);
   assert.ok(rImgRelax.top5Products.some((p) => p.n.toLowerCase().includes('bà ba')));
   for (const p of rImgRelax.top5Products) {
@@ -223,73 +174,44 @@ try {
   }
   console.log(`[PASS] 15. Image search relaxation & strict female gender -> ${rImgRelax.matchedCount} female matches (0 male leaks)`);
 
-  // 16. Echo Guard & Tách ảnh sản phẩm (hasImage flag required by n8n Có ảnh đính kèm? node)
+  // 16. Echo Guard & Tách ảnh sản phẩm
   const botMsg = 'dạ áo bà ba lụa đỏ bên em có giá thuê từ 60k đến 80k một bộ nha bạn';
-  const parseOutWithImg = runCode('Tách ảnh sản phẩm', {
-    items: [{ json: { threadId: 'cust-123', replyText: JSON.stringify({ message: botMsg, image_urls: [r11.topProducts[0].full_img] }) } }],
-    nodeMap: {
-      'Lọc Sản Phẩm Thông Minh (Pre-filter)': r11,
-      'Zalo Message Trigger': { message: { type: 0 } },
-      'Chuẩn hóa tin nhắn': { threadId: 'cust-123' }
-    }
+  const parseOutWithImg = parseAndSanitizeReply({
+    rawReply: JSON.stringify({ message: botMsg, image_urls: [r11.topProducts[0].full_img] }),
+    preJson: r11,
+    threadId: 'cust-123',
+    stateFile: TEMP_STATE,
+    staticStore
   });
-  assert.equal(parseOutWithImg[0].json.hasImage, true, 'hasImage must be true for n8n Có ảnh đính kèm? branch');
-  const parseOutNoImg = runCode('Tách ảnh sản phẩm', {
-    items: [{ json: { threadId: 'cust-123', replyText: JSON.stringify({ message: botMsg, image_urls: [] }) } }],
-    nodeMap: {
-      'Lọc Sản Phẩm Thông Minh (Pre-filter)': r13,
-      'Zalo Message Trigger': { message: { type: 0 } },
-      'Chuẩn hóa tin nhắn': { threadId: 'cust-123' }
-    }
+  assert.equal(parseOutWithImg.hasImage, true, 'hasImage must be true when reply includes valid product image');
+  const parseOutNoImg = parseAndSanitizeReply({
+    rawReply: JSON.stringify({ message: botMsg, image_urls: [] }),
+    preJson: r13,
+    threadId: 'cust-123',
+    stateFile: TEMP_STATE,
+    staticStore
   });
-  assert.equal(parseOutNoImg[0].json.hasImage, false, 'hasImage must be false when no images');
-  const echoRes = runCode('Kiểm tra Mute & Lệnh /bot on', {
-    items: [{ json: { message: { threadId: 'cust-123', isSelf: true, data: { content: botMsg } } } }],
-    envOverrides: { TEST_ALLOWED_THREAD_IDS: '' }
-  });
-  assert.equal(echoRes.length, 0);
+  assert.equal(parseOutNoImg.hasImage, false, 'hasImage must be false when no images');
+  const echoRes = checkMuteAndEcho({ threadId: 'cust-123', isSelf: true, text: botMsg }, { stateFile: TEMP_STATE, staticStore });
+  assert.equal(echoRes.allowed, false);
   console.log('[PASS] 16. Echo Guard blocked selfListen bot reply');
 
   // 17. Staff Auto-Mute & /bot on
-  runCode('Kiểm tra Mute & Lệnh /bot on', {
-    items: [{ json: { message: { threadId: 'cust-123', isSelf: true, data: { content: 'chào bạn mình là nhân viên ạ' } } } }],
-    envOverrides: { TEST_ALLOWED_THREAD_IDS: '' }
-  });
-  const blockedCust = runCode('Kiểm tra Mute & Lệnh /bot on', {
-    items: [{ json: { message: { threadId: 'cust-123', isSelf: false, data: { content: 'alo' } } } }],
-    envOverrides: { TEST_ALLOWED_THREAD_IDS: '' }
-  });
-  assert.equal(blockedCust.length, 0);
-  runCode('Kiểm tra Mute & Lệnh /bot on', {
-    items: [{ json: { message: { threadId: 'cust-123', isSelf: true, data: { content: '/bot on' } } } }],
-    envOverrides: { TEST_ALLOWED_THREAD_IDS: '' }
-  });
-  const unmutedCust = runCode('Kiểm tra Mute & Lệnh /bot on', {
-    items: [{ json: { message: { threadId: 'cust-123', isSelf: false, data: { content: 'alo' } } } }],
-    envOverrides: { TEST_ALLOWED_THREAD_IDS: '' }
-  });
-  assert.equal(unmutedCust.length, 1);
+  checkMuteAndEcho({ threadId: 'cust-123', isSelf: true, text: 'chào bạn mình là nhân viên ạ' }, { stateFile: TEMP_STATE, staticStore });
+  const blockedCust = checkMuteAndEcho({ threadId: 'cust-123', isSelf: false, text: 'alo' }, { stateFile: TEMP_STATE, staticStore });
+  assert.equal(blockedCust.allowed, false);
+  checkMuteAndEcho({ threadId: 'cust-123', isSelf: true, text: '/bot on' }, { stateFile: TEMP_STATE, staticStore });
+  const unmutedCust = checkMuteAndEcho({ threadId: 'cust-123', isSelf: false, text: 'alo' }, { stateFile: TEMP_STATE, staticStore });
+  assert.equal(unmutedCust.allowed, true);
   console.log('[PASS] 17. Staff Auto-Mute & /bot on');
 
   // 18-26. Zero-Leak Handoff & HTTP test_local.mjs full integration
-  const hEmpty = runCode('Soạn thông báo nhân viên', {
-    items: [{ json: {} }],
-    nodeMap: { 'Có phải lượt cuối?': { threadId: 'cust-123', senderName: 'Khách A', chatInput: 'may 15 bo' } },
-    envOverrides: { STAFF_ZALO_THREAD_ID: '' }
-  });
-  assert.equal(hEmpty[0].json.canNotifyStaff, false);
-  const hSame = runCode('Soạn thông báo nhân viên', {
-    items: [{ json: {} }],
-    nodeMap: { 'Có phải lượt cuối?': { threadId: 'cust-123', senderName: 'Khách A', chatInput: 'may 15 bo' } },
-    envOverrides: { STAFF_ZALO_THREAD_ID: 'cust-123' }
-  });
-  assert.equal(hSame[0].json.canNotifyStaff, false);
-  const hValid = runCode('Soạn thông báo nhân viên', {
-    items: [{ json: {} }],
-    nodeMap: { 'Có phải lượt cuối?': { threadId: 'cust-123', senderName: 'Khách A', chatInput: 'may 15 bo' } },
-    envOverrides: { STAFF_ZALO_THREAD_ID: 'staff-group-888' }
-  });
-  assert.equal(hValid[0].json.canNotifyStaff, true);
+  const hEmpty = buildStaffNotice({ threadId: 'cust-123', senderName: 'Khách A', chatInput: 'may 15 bo', staffThreadId: '', stateFile: TEMP_STATE });
+  assert.equal(hEmpty.canNotifyStaff, false);
+  const hSame = buildStaffNotice({ threadId: 'cust-123', senderName: 'Khách A', chatInput: 'may 15 bo', staffThreadId: 'cust-123', stateFile: TEMP_STATE });
+  assert.equal(hSame.canNotifyStaff, false);
+  const hValid = buildStaffNotice({ threadId: 'cust-123', senderName: 'Khách A', chatInput: 'may 15 bo', staffThreadId: 'staff-group-888', stateFile: TEMP_STATE });
+  assert.equal(hValid.canNotifyStaff, true);
 
   const TEST_PORT = 13456;
   const BASE_URL = `http://127.0.0.1:${TEST_PORT}`;
@@ -320,8 +242,8 @@ try {
     const rGet = await fetch(`${BASE_URL}/`);
     assert.equal(rGet.status, 200);
     const html = await rGet.text();
-    assert.ok(html.includes('Sand Outfit • Zalo × AI'));
-    assert.ok(html.includes('openCatalogModal'), 'Catalog explorer button missing in HTML');
+    assert.ok(html.includes('Sand OmniAI'));
+    assert.ok(html.includes('loadCatalog'), 'Catalog explorer loader missing in HTML');
 
     const rInfo = await fetch(`${BASE_URL}/api/info`);
     assert.equal(rInfo.status, 200);
@@ -568,16 +490,14 @@ try {
     clearMemory(unitTid);
     console.log('[PASS] 32. memory_store.mjs merge safety, role filter & /api/handoffs/update workflow');
 
-    // 33. supabase_schema.sql idempotency & n8n Supabase hooks check
+    // 33. supabase_schema.sql idempotency & memory_store.mjs Supabase hooks check
     const sqlTxt = fs.readFileSync(path.join(WORKSPACE, 'supabase_schema.sql'), 'utf8');
     assert.equal(/drop\s+table/i.test(sqlTxt), false, 'supabase_schema.sql must never DROP TABLE');
     assert.ok(sqlTxt.includes('v_sand_open_handoffs') && sqlTxt.includes('v_sand_daily_metrics') && sqlTxt.includes('cleanup_old_sand_messages'));
     assert.ok(sqlTxt.includes('add column if not exists intake_date'));
-    const readNodeCode = getNode('Đọc File Sản Phẩm Clean').parameters.jsCode;
-    const tachNodeCode = getNode('Tách ảnh sản phẩm').parameters.jsCode;
-    const staffNodeCode = getNode('Soạn thông báo nhân viên').parameters.jsCode;
-    assert.ok(readNodeCode.includes('sand_conversations') && tachNodeCode.includes('sand_messages') && staffNodeCode.includes('sand_handoffs'));
-    console.log('[PASS] 33. supabase_schema.sql idempotent migration & n8n bidirectional Supabase hooks');
+    const memSrc = fs.readFileSync(path.join(WORKSPACE, 'memory_store.mjs'), 'utf8');
+    assert.ok(memSrc.includes('sand_conversations') && memSrc.includes('sand_messages') && memSrc.includes('sand_handoffs'));
+    console.log('[PASS] 33. supabase_schema.sql idempotent migration & memory_store Supabase hooks');
 
     // 34. "từ 100k đến 200k có áo dài không" -> NO false "đen" color, proper range filter
     const rDen = runPrefilter('từ 100k đến 200k có áo dài không', 't-edge34');
@@ -644,17 +564,8 @@ try {
     assert.equal(jUnknownUrl.imageUrls.length, 0);
     console.log('[PASS] 39. "khăn rằn nam bộ" (!male gender) & unknown product URL fallback');
 
-    // 40. Full code syntax audit (33 n8n nodes + simulator HTML JS) & zero-crash boundary inputs
-    for (const nd of wf.nodes) {
-      if (nd.type === 'n8n-nodes-base.code' && nd.parameters?.jsCode) {
-        if (nd.name === 'Đọc File Sản Phẩm Clean' || nd.name === 'Gộp mô tả ảnh vào chatInput') {
-          new Function(`return (async () => { ${nd.parameters.jsCode}\n })`);
-        } else {
-          new Function('require', '$input', '$', '$getWorkflowStaticData', '$json', 'process', nd.parameters.jsCode);
-        }
-      }
-    }
-    const simHtml = fs.readFileSync(path.join(WORKSPACE, 'zalo_simulator.html'), 'utf8');
+    // 40. Full code syntax audit (Sand OmniAI HTML JS) & zero-crash boundary inputs
+    const simHtml = fs.readFileSync(path.join(WORKSPACE, 'sand_omniai.html'), 'utf8');
     const simScript = simHtml.match(/<script>([\s\S]*?)<\/script>/)?.[1] || '';
     assert.ok(simScript.length > 5000);
     new Function(simScript);
@@ -662,7 +573,7 @@ try {
       const rB = runPrefilter(blank, 't-blank');
       assert.equal(rB.queryMode, 'POLICY_OR_CHAT');
     }
-    console.log('[PASS] 40. All 33 n8n nodes + simulator HTML script syntax valid & boundary inputs safe');
+    console.log('[PASS] 40. Sand OmniAI HTML script syntax valid & boundary inputs safe');
 
     // 41. Live Supabase / SQLite /api/conversations, /api/messages & header-based Supabase status
     const rConvs = await fetch(`${BASE_URL}/api/conversations?limit=20`);
@@ -765,12 +676,12 @@ try {
     });
     assert.equal(rGuard.status, 400, 'Empty threadId delete must be rejected with HTTP 400');
 
-    const simHtml47 = fs.readFileSync(path.join(WORKSPACE, 'zalo_simulator.html'), 'utf8');
+    const simHtml47 = fs.readFileSync(path.join(WORKSPACE, 'sand_omniai.html'), 'utf8');
     assert.ok(
       simHtml47.includes('requestDeleteSession') && simHtml47.includes('openBulkDeleteModal') && simHtml47.includes('deleteModal'),
-      'Simulator UI missing session delete controls'
+      'Sand OmniAI UI missing session delete controls'
     );
-    console.log('[PASS] 47. Session deletion endpoint, empty-ID safety guard & simulator delete UI');
+    console.log('[PASS] 47. Session deletion endpoint, empty-ID safety guard & Sand OmniAI delete UI');
 
     // 48. URL formatting & linkify() trailing-punctuation safety across RAG_TOP5, PAGINATION_NEXT & PRODUCT_URL_LOOKUP
     const jUrlTop = await postChat('http-url-48', 'áo dài đỏ');
@@ -781,7 +692,7 @@ try {
     const jUrlProd = await postChat('http-url-48', 'https://sandoutfit.com/products/tbn0401-ba-ba-nhung-kim-sa-do');
     assert.ok(!/https?:\/\/[^\s]+[,.)](?:\s|$)/.test(jUrlProd.replyText), `Trailing punctuation glued to URL in PRODUCT_URL_LOOKUP: ${jUrlProd.replyText}`);
     const linkifyMatch = simHtml47.match(/function linkify\(s\) \{[\s\S]*?\n    \}/);
-    assert.ok(linkifyMatch, 'Missing linkify() in zalo_simulator.html');
+    assert.ok(linkifyMatch, 'Missing linkify() in sand_omniai.html');
     const linkifyFn = new Function(`${linkifyMatch[0]}; return linkify;`)();
     const linked = linkifyFn('xem (https://sandoutfit.com/collections/cho-thue-ao-dai), nha!');
     assert.ok(linked.includes('href="https://sandoutfit.com/collections/cho-thue-ao-dai"') && linked.includes('</a>), nha!'), `linkify() failed to strip trailing punctuation: ${linked}`);
@@ -899,6 +810,122 @@ try {
     const jAoDaiHs57 = await postChat('http-adv-57b', 'áo dài trắng tinh cho học sinh cấp 3');
     assert.ok(!jAoDaiHs57.replyText.includes('Mẫu Sand Outfit'), `Malformed shortName in school áo dài: ${jAoDaiHs57.replyText}`);
     console.log('[PASS] 57. shortName / makeShortName cleanly handles OUTFIT PHỐI SẴN - (...)');
+
+    // 58. Zero n8n verification (no workflow JSON, no docker n8n service, pure Node backend)
+    assert.equal(fs.existsSync(path.join(WORKSPACE, 'sandoutfit_zalo_chatbot.json')), false);
+    const composeTxt = fs.readFileSync(path.join(WORKSPACE, 'docker-compose.yml'), 'utf8');
+    assert.equal(/^\s+n8n:/m.test(composeTxt), false, 'docker-compose.yml must not have n8n service');
+    assert.equal(composeTxt.includes('n8n_data'), false, 'docker-compose.yml must not have n8n_data volume');
+    const rH58 = await fetch(`${BASE_URL}/api/health`);
+    const jH58 = await rH58.json();
+    assert.equal(jH58.noN8n, true);
+    assert.equal(jH58.channelsCount, 6);
+    console.log('[PASS] 58. Zero n8n verification (no JSON workflow, no docker n8n service)');
+
+    // 59. GET /api/channels exposes all 6 dedicated platform connectors & metadata
+    const rCh = await fetch(`${BASE_URL}/api/channels`);
+    assert.equal(rCh.status, 200);
+    const jCh = await rCh.json();
+    assert.equal(jCh.ok, true);
+    assert.equal(jCh.simulatorOnly, true);
+    assert.deepEqual(jCh.channels.map((c) => c.id), ['facebook', 'zalo_oa', 'zalo_personal', 'tiktok', 'shopee', 'website']);
+    for (const c of jCh.channels) {
+      assert.ok(Array.isArray(c.fields) && c.fields.length >= 3, `${c.id} missing fields`);
+      assert.ok(Array.isArray(c.setupSteps) && c.setupSteps.length >= 3, `${c.id} missing setupSteps`);
+      assert.ok(c.webhookUrl.startsWith(BASE_URL), `${c.id} missing webhookUrl`);
+    }
+    assert.ok(jCh.websiteEmbedSnippet.includes('/api/v1/chat'));
+    console.log('[PASS] 59. GET /api/channels exposes 6 independent connectors & schemas');
+
+    // 60. POST /api/channels/validate catches missing fields & passes complete configs + ZOA mutex refresh dry-run
+    const rValBad = await fetch(`${BASE_URL}/api/channels/validate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel: 'shopee', config: { partnerId: '123' } })
+    });
+    const jValBad = await rValBad.json();
+    assert.equal(jValBad.ok, false);
+    assert.ok(jValBad.missing.length >= 3);
+
+    const rValZoa = await fetch(`${BASE_URL}/api/channels/validate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channel: 'zalo_oa',
+        testRefresh: true,
+        config: { oaId: '100', appId: '200', appSecret: 'sec', oaSecretKey: 'oa_sec', accessToken: 'atk', refreshToken: 'rtk' }
+      })
+    });
+    const jValZoa = await rValZoa.json();
+    assert.equal(jValZoa.ok, true);
+    assert.equal(jValZoa.oauthRefreshCheck.ok, true);
+    console.log('[PASS] 60. POST /api/channels/validate & Zalo OA OAuth mutex dry-run');
+
+    // 61. Facebook Webhook GET challenge & POST message_echoes Auto-Mute 12h
+    const rFbGet = await fetch(`${BASE_URL}/webhook/facebook?hub.mode=subscribe&hub.verify_token=any&hub.challenge=CHALLENGE_OK_61`);
+    assert.equal(rFbGet.status, 200);
+    assert.equal(await rFbGet.text(), 'CHALLENGE_OK_61');
+
+    const rFbEcho = await fetch(`${BASE_URL}/webhook/facebook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        entry: [{ id: 'PAGE1', messaging: [{ sender: { id: 'PAGE1' }, recipient: { id: 'fb_user_61' }, message: { is_echo: true, text: 'nhân viên chào bạn ạ' } }] }]
+      })
+    });
+    const jFbEcho = await rFbEcho.json();
+    assert.equal(jFbEcho.turnResult.status, 'blocked_self_or_cmd');
+    const rFbCust = await postChat('fb_user_61', 'shop ơi', { channel: 'facebook' });
+    assert.equal(rFbCust.status, 'blocked_muted');
+    console.log('[PASS] 61. Facebook GET challenge & POST message_echoes Auto-Mute 12h');
+
+    // 62. Zalo OA Webhook instant <500ms 200 OK & oa_send_text Auto-Mute 12h
+    const t0 = Date.now();
+    const rZoaEcho = await fetch(`${BASE_URL}/webhook/zalo-oa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event_name: 'oa_send_text',
+        sender: { id: 'OA_DEMO' },
+        recipient: { id: 'zoa_user_62' },
+        message: { text: 'nhân viên ZOA đang giữ đơn cho bạn nha' }
+      })
+    });
+    const elapsedZoa = Date.now() - t0;
+    const jZoaEcho = await rZoaEcho.json();
+    assert.equal(rZoaEcho.status, 200);
+    assert.equal(jZoaEcho.accepted, true);
+    assert.ok(elapsedZoa < 500, `Zalo OA ACK took ${elapsedZoa}ms (expected <500ms)`);
+    await new Promise((r) => setTimeout(r, 120));
+    const rZoaCust = await postChat('zoa_user_62', 'shop ơi', { channel: 'zalo_oa' });
+    assert.equal(rZoaCust.status, 'blocked_muted');
+    console.log(`[PASS] 62. Zalo OA webhook ACK in ${elapsedZoa}ms (<2s SLA) & oa_send_text Auto-Mute 12h`);
+
+    // 63. Shopee Simulator enforces allowExternalLinks: false (0% sandoutfit.com URLs in reply)
+    const rShopeeSim = await fetch(`${BASE_URL}/api/channels/simulate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel: 'shopee', threadId: 'shp_test_63', text: 'có bà ba đỏ không shop' })
+    });
+    const jShopeeSim = await rShopeeSim.json();
+    assert.equal(jShopeeSim.ok, true);
+    assert.equal(jShopeeSim.turnResult.status, 'replied');
+    assert.equal(/https?:\/\/|sandoutfit\.com/i.test(jShopeeSim.turnResult.replyText), false, `External link leaked to Shopee: ${jShopeeSim.turnResult.replyText}`);
+    assert.equal(/https?:\/\/|sandoutfit\.com/i.test(jShopeeSim.outboundPayload.sanitizedText), false);
+    assert.ok(jShopeeSim.turnResult.replyText.includes('k'), 'Expected product prices preserved after link strip');
+    console.log('[PASS] 63. Shopee Connector strips 100% external links (allowExternalLinks: false)');
+
+    // 64. Website chat API /api/v1/chat replies cleanly with valid sandoutfit.com link
+    const rWeb = await fetch(`${BASE_URL}/api/v1/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'web_test_64', senderName: 'Khách Web', text: 'dạ bên shop có tứ thân không ạ' })
+    });
+    const jWeb = await rWeb.json();
+    assert.equal(jWeb.ok, true);
+    assert.equal(jWeb.status, 'replied');
+    assert.ok(jWeb.replyText.includes('https://sandoutfit.com/collections/'), `Website reply missing collection URL: ${jWeb.replyText}`);
+    console.log('[PASS] 64. Website /api/v1/chat replies with valid sandoutfit.com URL');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

@@ -2,6 +2,7 @@
  * connectors/shopee.mjs — Shopee Open Platform (Seller Chat API) Connector
  * Enforces allowExternalLinks: false so bot replies NEVER leak sandoutfit.com URLs onto Shopee chat.
  */
+import crypto from 'node:crypto';
 import { stripExternalLinksForPlatform } from '../core_engine.mjs';
 import { validateFields } from './shared.mjs';
 
@@ -29,15 +30,46 @@ export const meta = {
   ],
   setupSteps: [
     'Đăng ký tài khoản Shopee Open Platform (open.shopee.com) và hoàn tất xác minh doanh nghiệp (KYC).',
-    'Tạo App loại Seller In-House App → Xin quyền Seller Chat API.',
-    'Cấu hình Push Mechanism trỏ Webhook URL về (<baseUrl>/webhook/shopee).',
+    'Tạo App loại Seller In-House App → Xin quyền Seller Chat API (v2.sellerchat.send_message).',
+    'Cấu hình Push Mechanism trỏ Webhook URL về (<baseUrl>/webhook/shopee) và bật sự kiện webchat_push.',
     'Ủy quyền gian hàng Sand Outfit (Shop ID) để nhận Access Token.',
+    'QUAN TRỌNG: Vào Kênh Người Bán → Chat → tắt "Phân bổ chat tài khoản phụ" (Chat Distribution), nếu không API Open Platform sẽ báo lỗi shop_bound_subaccount.',
     'Hệ thống Sand OmniAI luôn bật allowExternalLinks: false ở cả lớp RAG Engine và Shopee Connector để đảm bảo 0% link ngoài sàn lọt qua.'
   ]
 };
 
 export function validateConfig(config) {
   return validateFields(meta, config);
+}
+
+/**
+ * Verifies Shopee Push Mechanism HMAC-SHA256 signature: HMAC-SHA256(url + "|" + rawBody, partnerKey)
+ */
+export function verifyWebhook({ url = '', headers = {}, rawBody = '', config = {} }) {
+  const partnerKey = String(config.partnerKey || '').trim();
+  const sig = String(headers.authorization || '').trim();
+  if (!partnerKey) {
+    return { ok: true, skippedSignature: true, reason: 'simulator_no_secret' };
+  }
+  if (!sig) {
+    return { ok: false, status: 401, reason: 'missing_authorization_signature' };
+  }
+  const baseStr = `${url}|${rawBody}`;
+  const expected = crypto.createHmac('sha256', partnerKey).update(baseStr, 'utf8').digest('hex');
+  const valid = sig.length === expected.length &&
+    crypto.timingSafeEqual(Buffer.from(sig.toLowerCase()), Buffer.from(expected.toLowerCase()));
+  return valid
+    ? { ok: true, status: 200, reason: 'signature_valid' }
+    : { ok: false, status: 401, reason: 'signature_mismatch' };
+}
+
+/**
+ * Generates Shopee v2 Shop-level API signature: HMAC-SHA256(partnerId + apiPath + timestamp + accessToken + shopId, partnerKey)
+ */
+export function signApiRequest({ partnerId, partnerKey, apiPath = '/api/v2/sellerchat/send_message', timestamp, accessToken = '', shopId = '' }) {
+  const ts = timestamp ?? Math.floor(Date.now() / 1000);
+  const baseStr = `${String(partnerId || '')}${apiPath}${ts}${String(accessToken || '')}${String(shopId || '')}`;
+  return crypto.createHmac('sha256', String(partnerKey || '')).update(baseStr, 'utf8').digest('hex');
 }
 
 export function parseIncoming(body = {}) {
@@ -75,7 +107,7 @@ export function formatOutbound(replyText, imageUrls = [], config = {}) {
     requests.push({
       to_id: toId,
       conversation_id: convId,
-      message_type: 'text',
+      msg_type: 'text',
       content: { text: safeText }
     });
   }
@@ -83,7 +115,7 @@ export function formatOutbound(replyText, imageUrls = [], config = {}) {
     requests.push({
       to_id: toId,
       conversation_id: convId,
-      message_type: 'image',
+      msg_type: 'image',
       content: { image_url: url }
     });
   }
@@ -108,7 +140,7 @@ export function buildSimulatedWebhookPayload({ threadId = 'shp_conv_554433', sen
       buyer_id: '77112233',
       buyer_name: senderName,
       is_seller_reply: Boolean(isStaffEcho),
-      message_type: 'text',
+      msg_type: 'text',
       content: { text }
     }
   };

@@ -288,6 +288,17 @@
       background: var(--blue); color: #fff; font-weight: 700; cursor: pointer;
     }
     .btn-send:disabled { opacity: .55; cursor: not-allowed; }
+    .sapo-tag-bar {
+      display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px;
+      margin-top: 8px; padding-top: 8px; border-top: 1px dashed #E2E8F0;
+    }
+    .sapo-tag-btn {
+      border: 1px solid rgba(15,23,42,.08); border-radius: 4px; padding: 4px 5px;
+      font-size: 11px; font-weight: 600; cursor: pointer; text-align: center;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: .12s;
+    }
+    .sapo-tag-btn:hover { filter: brightness(0.96); transform: translateY(-1px); }
+    .sapo-tag-btn.active { outline: 2px solid #0F172A; box-shadow: 0 2px 4px rgba(15,23,42,.18); }
 
     /* Right panel */
     .conv-right {
@@ -448,13 +459,9 @@
           <div class="search-row">
             <input id="convSearchInput" placeholder="Tìm tên khách, tin nhắn..." oninput="renderSidebar()" />
             <select id="labelFilterSelect" onchange="renderSidebar()">
-              <option value="">Lọc nhãn</option>
+              <option value="">Lọc nhãn (Tất cả)</option>
               <option value="__bot_on">Bot đang mở</option>
               <option value="__muted">Đã Mute (NV trực)</option>
-              <option value="Chờ chốt đơn">Chờ chốt đơn</option>
-              <option value="Cần check kho">Cần check kho</option>
-              <option value="Khách VIP">Khách VIP</option>
-              <option value="Đã chốt">Đã chốt</option>
             </select>
           </div>
           <div class="left-actions">
@@ -524,6 +531,7 @@
             <textarea id="msgInput" placeholder="Nhập tin nhắn khách hoặc Ctrl+V dán ảnh... (Enter để gửi)" onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); sendMessage(); }"></textarea>
             <button class="btn-send" id="sendBtn" onclick="sendMessage()">Gửi</button>
           </div>
+          <div class="sapo-tag-bar" id="composerTagBar"></div>
         </div>
       </main>
 
@@ -690,7 +698,25 @@
       'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash',
       'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-4-hydrogen'
     ]);
-    const TAG_OPTIONS = ['Chờ chốt đơn', 'Cần check kho', 'Khách VIP', 'Đã chốt'];
+    const SAPO_TAGS = [
+      { id: 'Follow chốt đơn', bg: '#C4A7E7', fg: '#FFFFFF' },
+      { id: 'Chờ CK cọc', bg: '#7CC6A4', fg: '#FFFFFF' },
+      { id: 'Chờ book ship', bg: '#FCE0A6', fg: '#7C6540' },
+      { id: 'Chờ kiểm kho', bg: '#8CC8F8', fg: '#FFFFFF' },
+      { id: 'Gấp giao hôm nay', bg: '#C4A7E7', fg: '#FFFFFF' },
+      { id: 'Xác nhận ship', bg: '#989CB0', fg: '#FFFFFF' },
+      { id: 'Chờ hoàn TC', bg: '#9CE0DC', fg: '#436B69' },
+      { id: 'My follow', bg: '#FCE0A6', fg: '#7C6540' },
+      { id: 'Vietcom Bank', bg: '#F7BF9F', fg: '#6F5445' },
+      { id: 'Đợi Xuất HĐ', bg: '#F58BA8', fg: '#FFFFFF' },
+      { id: 'Đơn Website', bg: '#E49CC5', fg: '#FFFFFF' },
+      { id: 'Ship Tỉnh', bg: '#A39A9A', fg: '#FFFFFF' },
+      { id: 'Hoa Hồng', bg: '#F7BF9F', fg: '#6F5445' },
+      { id: 'Bán', bg: '#E4E2EB', fg: '#575366' },
+      { id: 'Số lượng nhiều', bg: '#9CE0DC', fg: '#436B69' },
+      { id: 'Xưởng may theo mẫu', bg: '#F7BF9F', fg: '#6F5445' }
+    ];
+    const SAPO_TAG_MAP = Object.fromEntries(SAPO_TAGS.map((t) => [t.id, t]));
     const PLATFORM_META = {
       facebook: { name: 'Facebook Messenger', badge: 'FB', color: '#1877F2' },
       zalo_oa: { name: 'Zalo OA (ZOA)', badge: 'ZOA', color: '#0068FF' },
@@ -987,7 +1013,10 @@
               <span class="plat-badge plat-${ch}">${pm.badge}</span>
             </div>
             <div class="conv-prev">${escHtml((last?.text || '').replace(/\n/g, ' ').slice(0, 46))}</div>
-            ${tags.length ? `<div class="conv-tags-mini">${tags.map((t) => `<span class="tag-mini">${escHtml(t)}</span>`).join('')}</div>` : ''}
+            ${tags.length ? `<div class="conv-tags-mini">${tags.map((t) => {
+              const tm = SAPO_TAG_MAP[t] || { bg: '#E0F2FE', fg: '#0369A1' };
+              return `<span class="tag-mini" style="background:${tm.bg};color:${tm.fg};">${escHtml(t)}</span>`;
+            }).join('')}</div>` : ''}
           </div>`;
         const delBtn = document.createElement('button');
         delBtn.className = 'conv-del-btn';
@@ -1123,9 +1152,18 @@
       document.getElementById('infoLinkPolicy').textContent = ch === 'shopee' ? '🚫 Cấm link ngoài (Đã khóa)' : '✅ Cho phép link sandoutfit.com';
 
       const curTags = sessionTags[s.id] || [];
-      document.getElementById('sessionTagChips').innerHTML = TAG_OPTIONS.map((t) =>
-        `<button type="button" class="tag-chip ${curTags.includes(t) ? 'active' : ''}" onclick="toggleSessionTag('${escHtml(s.id)}','${escHtml(t)}')">${escHtml(t)}</button>`
-      ).join('');
+      const tagHtml = SAPO_TAGS.map((t) => {
+        const active = curTags.includes(t.id);
+        return `<button type="button" class="tag-chip ${active ? 'active' : ''}" style="background:${t.bg};color:${t.fg};border-color:${active ? '#0F172A' : 'transparent'};" onclick="toggleSessionTag('${escHtml(s.id)}','${escHtml(t.id)}')">${active ? '✓ ' : ''}${escHtml(t.id)}</button>`;
+      }).join('');
+      document.getElementById('sessionTagChips').innerHTML = tagHtml;
+      const bar = document.getElementById('composerTagBar');
+      if (bar) {
+        bar.innerHTML = SAPO_TAGS.map((t) => {
+          const active = curTags.includes(t.id);
+          return `<button type="button" class="sapo-tag-btn ${active ? 'active' : ''}" title="${escHtml(t.id)}" style="background:${t.bg};color:${t.fg};" onclick="toggleSessionTag('${escHtml(s.id)}','${escHtml(t.id)}')">${active ? '✓ ' : ''}${escHtml(t.id)}</button>`;
+        }).join('');
+      }
 
       document.getElementById('debugPre').textContent = s.lastDebug
         ? JSON.stringify(s.lastDebug, null, 2)
@@ -1381,6 +1419,24 @@
       renderAll();
     }
 
+    function autoApplySmartTags(session, userText, turnData) {
+      if (!session || !session.id) return;
+      const set = new Set(sessionTags[session.id] || []);
+      const low = String(userText || '').toLowerCase();
+      const ch = session.channel || 'zalo_oa';
+      if (ch === 'website') set.add('Đơn Website');
+      if (/(?:vat|hóa đơn|hoá đơn|xuat hd)/i.test(low)) set.add('Đợi Xuất HĐ');
+      if (turnData?.debug?.fastPathType === 'SMART_INTAKE_ASK' || /(?:còn đồ|còn hàng|check kho|kiểm kho)/i.test(low)) set.add('Chờ kiểm kho');
+      if (/(?:ship tỉnh|đi tỉnh|hà nội|đà nẵng|cần thơ|bình dương|đồng nai|nha trang|đà lạt|vũng tàu)/i.test(low)) set.add('Ship Tỉnh');
+      if (/(?:may đo|đặt may|xưởng may)/i.test(low)) set.add('Xưởng may theo mẫu');
+      if (/(?:1\d|2\d|[3-9]\d|\d{3,})\s*(?:bộ|cái|chiếc)|số lượng nhiều|mua sỉ/i.test(low)) set.add('Số lượng nhiều');
+      if (/(?:mua đứt|mua lẻ|giá bán)/i.test(low)) set.add('Bán');
+      if (set.size > 0) {
+        sessionTags[session.id] = [...set];
+        persistSessionTags();
+      }
+    }
+
     async function dispatchTurn(session, extra) {
       isSending = true;
       document.getElementById('sendBtn').disabled = true;
@@ -1405,6 +1461,7 @@
         const data = await res.json();
         session.muted = Boolean(data.state?.mutedThreads?.[session.id]);
         session.lastDebug = { ...(data.debug || {}), outboundPayload: data.outboundPayload || null };
+        if (!extra?.isSelf) autoApplySmartTags(session, extra?.text || '', data);
 
         if (data.status === 'replied') {
           session.lastBotText = data.replyText;
@@ -1792,6 +1849,7 @@
       }
       sess.muted = Boolean(d.turnResult?.state?.mutedThreads?.[realTid]);
       sess.lastDebug = { ...(d.turnResult?.debug || {}), incomingPayload: d.incomingPayload, outboundPayload: d.outboundPayload };
+      if (!isStaffEcho) autoApplySmartTags(sess, text, d.turnResult);
       if (isStaffEcho) {
         sess.messages.push({ role: 'staff', text: `🧑‍💼 [Webhook Echo ${PLATFORM_META[chId]?.badge}]: ${text}`, time: nowStr() });
         sess.messages.push({ role: 'sys', text: `🛡️ Bộ lọc chặn (${d.turnResult?.status}): Đã bật Auto-Mute 12h.`, time: nowStr() });
@@ -1817,8 +1875,18 @@
       renderAll();
     }
 
+    function populateLabelFilterSelect() {
+      const sel = document.getElementById('labelFilterSelect');
+      if (!sel) return;
+      const cur = sel.value;
+      sel.innerHTML = `<option value="">Lọc nhãn (Tất cả)</option><option value="__bot_on">Bot đang mở</option><option value="__muted">Đã Mute (NV trực)</option>` +
+        SAPO_TAGS.map((t) => `<option value="${escHtml(t.id)}">${escHtml(t.id)}</option>`).join('');
+      sel.value = cur;
+    }
+
     /* === INIT === */
     (async function init() {
+      populateLabelFilterSelect();
       document.getElementById('setModel').value = settings.model;
       document.getElementById('setApiKey').value = settings.apiKey;
       document.getElementById('setSbUrl').value = settings.supabaseUrl;

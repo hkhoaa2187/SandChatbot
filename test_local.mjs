@@ -1153,6 +1153,10 @@ const server = http.createServer(async (req, res) => {
           return;
         }
         const normalizedEvent = CONNECTORS.facebook.parseIncoming(body);
+        if (normalizedEvent.isNonMessageEvent) {
+          sendJson(res, 200, { ok: true, ignored: true, channel: 'facebook' });
+          return;
+        }
         const turnResult = await handleTurn({ ...normalizedEvent, channel: 'facebook', pageLabel: 'Facebook Messenger Webhook' });
         sendJson(res, 200, { ok: true, channel: 'facebook', normalizedEvent, turnResult, outboundPayload: turnResult.outboundPayload });
       } catch (err) {
@@ -1202,6 +1206,20 @@ const server = http.createServer(async (req, res) => {
     try {
       const raw = await readRawBody(req);
       const body = JSON.parse(raw || '{}');
+      if (channelId === 'shopee') {
+        const hostHdr = req.headers.host || `127.0.0.1:${PORT}`;
+        const proto = req.headers['x-forwarded-proto'] || 'http';
+        const ver = CONNECTORS.shopee.verifyWebhook({
+          url: `${proto}://${hostHdr}${pathname}`,
+          headers: req.headers,
+          rawBody: raw,
+          config: { partnerKey: process.env.SAND_SHOPEE_PARTNER_KEY || '' }
+        });
+        if (!ver.ok) {
+          sendJson(res, ver.status || 401, { ok: false, error: ver.reason });
+          return;
+        }
+      }
       const normalizedEvent = connector.parseIncoming(body);
       const turnResult = await handleTurn({
         ...normalizedEvent,
@@ -1215,26 +1233,41 @@ const server = http.createServer(async (req, res) => {
     }
     return;
   }
-  if (req.method === 'POST' && pathname === '/api/v1/chat') {
-    try {
-      const raw = await readRawBody(req);
-      const body = JSON.parse(raw || '{}');
-      const normalizedEvent = CONNECTORS.website.parseIncoming(body);
-      const turnResult = await handleTurn({
-        ...normalizedEvent,
-        channel: 'website',
-        pageLabel: 'Website sandoutfit.com',
-        engine: body.engine || 'mock',
-        apiKey: body.apiKey,
-        model: body.model,
-        imageBase64: body.imageBase64,
-        imageMimeType: body.imageMimeType
-      });
-      sendJson(res, 200, { ok: true, channel: 'website', ...turnResult });
-    } catch (err) {
-      sendJson(res, 400, { ok: false, error: err.message });
+  if (pathname === '/api/v1/chat') {
+    const allowedOrigin = String(process.env.SAND_WIDGET_ALLOWED_ORIGIN || '*').trim();
+    const corsHeaders = {
+      'Access-Control-Allow-Origin': allowedOrigin,
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, X-API-Key'
+    };
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, corsHeaders);
+      res.end();
+      return;
     }
-    return;
+    if (req.method === 'POST') {
+      try {
+        const raw = await readRawBody(req);
+        const body = JSON.parse(raw || '{}');
+        const normalizedEvent = CONNECTORS.website.parseIncoming(body);
+        const turnResult = await handleTurn({
+          ...normalizedEvent,
+          channel: 'website',
+          pageLabel: 'Website sandoutfit.com',
+          engine: body.engine || 'mock',
+          apiKey: body.apiKey,
+          model: body.model,
+          imageBase64: body.imageBase64,
+          imageMimeType: body.imageMimeType
+        });
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
+        res.end(JSON.stringify({ ok: true, channel: 'website', ...turnResult }));
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', ...corsHeaders });
+        res.end(JSON.stringify({ ok: false, error: err.message }));
+      }
+      return;
+    }
   }
   if (req.method === 'GET' && pathname === '/api/handoffs') {
     const limit = Math.min(Math.max(Number(reqUrl.searchParams.get('limit') || 30), 1), 100);

@@ -74,6 +74,7 @@ export function verifyWebhook({ method = 'POST', query = {}, headers = {}, rawBo
 export function parseIncoming(body = {}) {
   const entry = Array.isArray(body.entry) ? body.entry[0] : null;
   const ev = entry && Array.isArray(entry.messaging) ? entry.messaging[0] : body;
+  const isNonMessageEvent = Boolean(entry && ev && !ev.message && !body.text);
   const isEcho = Boolean(ev?.message?.is_echo);
   const psid = String(isEcho ? (ev?.recipient?.id || '') : (ev?.sender?.id || ev?.threadId || '')).trim();
   const pageId = String(entry?.id || (isEcho ? ev?.sender?.id : ev?.recipient?.id) || '').trim();
@@ -84,6 +85,7 @@ export function parseIncoming(body = {}) {
   return {
     channel: meta.id,
     pageId,
+    isNonMessageEvent,
     threadId: psid ? (psid.startsWith('fb_') ? psid : `fb_${psid}`) : '',
     rawUserId: psid,
     senderName: String(ev?.sender?.name || ev?.senderName || (psid ? `Khách FB (${psid.slice(-4)})` : 'Khách Facebook')).trim(),

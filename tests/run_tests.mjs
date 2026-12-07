@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
+import * as shopeeConnector from '../connectors/shopee.mjs';
 import {
   compactProduct,
   appendMessage,
@@ -926,6 +928,51 @@ try {
     assert.equal(jWeb.status, 'replied');
     assert.ok(jWeb.replyText.includes('https://sandoutfit.com/collections/'), `Website reply missing collection URL: ${jWeb.replyText}`);
     console.log('[PASS] 64. Website /api/v1/chat replies with valid sandoutfit.com URL');
+
+    // 65. Shopee v2.sellerchat msg_type, Push Mechanism HMAC verification & API request signature
+    const shpOut = shopeeConnector.formatOutbound('dạ bên em có ạ', ['https://cdn.hstatic.net/products/200000774833/demo.jpg'], { rawUserId: '77112233', conversationId: 'conv_65' });
+    assert.equal(shpOut.requests[0].msg_type, 'text');
+    assert.equal(shpOut.requests[1].msg_type, 'image');
+    const shpRawBody = '{"code":10,"data":{"text":"hi"}}';
+    const shpUrl = 'https://bot.sandoutfit.com/webhook/shopee';
+    const shpSecret = 'test_partner_key_65';
+    const shpGoodSig = crypto.createHmac('sha256', shpSecret).update(`${shpUrl}|${shpRawBody}`, 'utf8').digest('hex');
+    assert.equal(shopeeConnector.verifyWebhook({ url: shpUrl, headers: { authorization: shpGoodSig }, rawBody: shpRawBody, config: { partnerKey: shpSecret } }).ok, true);
+    assert.equal(shopeeConnector.verifyWebhook({ url: shpUrl, headers: { authorization: 'bad_sig' }, rawBody: shpRawBody, config: { partnerKey: shpSecret } }).ok, false);
+    const apiSig = shopeeConnector.signApiRequest({ partnerId: '100', partnerKey: shpSecret, timestamp: 1700000000, accessToken: 'atk', shopId: '200' });
+    assert.match(apiSig, /^[a-f0-9]{64}$/);
+    console.log('[PASS] 65. Shopee msg_type, Push HMAC verification & v2 API signature');
+
+    // 66. Website CORS preflight OPTIONS /api/v1/chat & Facebook delivery/read event ignore
+    const rOpt = await fetch(`${BASE_URL}/api/v1/chat`, { method: 'OPTIONS' });
+    assert.equal(rOpt.status, 204);
+    assert.ok(rOpt.headers.get('access-control-allow-origin'));
+    assert.ok((rOpt.headers.get('access-control-allow-methods') || '').includes('POST'));
+    const rFbRead = await fetch(`${BASE_URL}/webhook/facebook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entry: [{ id: 'PAGE1', messaging: [{ sender: { id: 'fb_user_66' }, recipient: { id: 'PAGE1' }, read: { watermark: 12345 } }] }] })
+    });
+    assert.equal(rFbRead.status, 200);
+    const jFbRead = await rFbRead.json();
+    assert.equal(jFbRead.ignored, true);
+    console.log('[PASS] 66. Website CORS preflight & Facebook non-message delivery/read ignore');
+
+    // 67. 16 Sapo Color Tags in sand_omniai.html & setup guide HUONG_DAN_THIET_LAP_DA_KENH.md
+    const expectedTags = [
+      'Follow chốt đơn', 'Chờ CK cọc', 'Chờ book ship', 'Chờ kiểm kho',
+      'Gấp giao hôm nay', 'Xác nhận ship', 'Chờ hoàn TC', 'My follow',
+      'Vietcom Bank', 'Đợi Xuất HĐ', 'Đơn Website', 'Ship Tỉnh',
+      'Hoa Hồng', 'Bán', 'Số lượng nhiều', 'Xưởng may theo mẫu'
+    ];
+    for (const tag of expectedTags) {
+      assert.ok(simHtml47.includes(tag), `Missing Sapo tag in sand_omniai.html: ${tag}`);
+    }
+    const guideMd = fs.readFileSync(path.join(WORKSPACE, 'HUONG_DAN_THIET_LAP_DA_KENH.md'), 'utf8');
+    for (const sec of ['Zalo OA', 'Facebook Messenger', 'Website', 'Shopee', 'TikTok for Business', 'Zalo Cá Nhân']) {
+      assert.ok(guideMd.includes(sec), `Missing section in HUONG_DAN_THIET_LAP_DA_KENH.md: ${sec}`);
+    }
+    console.log('[PASS] 67. 16 Sapo Color Tags in UI & complete 6-platform setup guide .md');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

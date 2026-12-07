@@ -59,7 +59,8 @@ export function verifyWebhook({ headers = {}, rawBody = '', body = {}, config = 
   const timestamp = String(body?.timestamp || '').trim();
   const digest = crypto.createHash('sha256').update(`${appId}${rawBody}${timestamp}${oaSecret}`, 'utf8').digest('hex');
   const expected = `mac=${digest}`;
-  const valid = sig === expected || sig === digest;
+  const eqConst = (a, b) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+  const valid = eqConst(sig, expected) || eqConst(sig, digest);
   return valid
     ? { ok: true, status: 200, reason: 'signature_valid' }
     : { ok: false, status: 401, reason: 'signature_mismatch' };

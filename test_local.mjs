@@ -595,7 +595,7 @@ async function handleTurn(payload) {
   const senderName = String(payload.senderName || 'Khách Test').trim();
   const rawUserText = String(payload.text || '').trim();
   const isSelf = Boolean(payload.isSelf);
-  const staffThreadId = String(payload.staffThreadId ?? 'STAFF_GROUP_LOCAL').trim();
+  const staffThreadId = String(payload.staffThreadId ?? process.env.SAND_STAFF_GROUP_ID ?? 'STAFF_GROUP_LOCAL').trim();
   const imageBase64 = String(payload.imageBase64 || '').trim();
   const imageMimeType = String(payload.imageMimeType || 'image/jpeg').trim();
   const hasUserImage = Boolean(imageBase64 || payload.hasUserImage);
@@ -879,6 +879,7 @@ async function handleTurn(payload) {
   if (aiRaw.includes('SILENT_HANDOFF')) {
     simulatorMetrics.handoffs += 1;
     mutePermanently({ threadId, senderName, chatInput: chatInputForFlow, stateFile: STATE_FILE, staticStore });
+    const handoffReason = preJson.fastPathType || (aiEngine.includes('Gemini') ? 'AI_CANT_HANDLE_OR_UNHANDLED' : (preJson.queryMode || 'UNHANDLED_CASE'));
     const staffNotice = buildStaffNotice({
       threadId,
       senderName,
@@ -887,6 +888,7 @@ async function handleTurn(payload) {
       pageLabel,
       staffThreadId,
       msgType: 1,
+      reason: handoffReason,
       stateFile: STATE_FILE
     });
     const sampleSum = activeAnchor ? `${activeAnchor.sku || ''} ${activeAnchor.sn || activeAnchor.n || ''} (${activeAnchor.gp || ''})`.trim() : '';

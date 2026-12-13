@@ -1314,6 +1314,25 @@ try {
     assert.equal(jRealPhoto.status, 'silent_handoff');
     assert.equal(jRealPhoto.replyText, '');
     console.log('[PASS] 82. Extra/real photos of same sample ("vài ảnh của mẫu số 1", "ảnh thật") -> SILENT_HANDOFF');
+
+    // 83. Mandatory anti-fabrication prompt & staff-group training-case reporting
+    const sysPrompt83 = buildAgentSystemPrompt({ queryMode: 'POLICY_OR_CHAT' }, {});
+    assert.ok(sysPrompt83.includes('NGHIÊM CẤM BỊA NỘI DUNG') && sysPrompt83.includes('BẤT KỲ CASE NÀO KHÔNG THỂ LÀM ĐƯỢC'), 'System prompt must enforce anti-fabrication & mandatory SILENT_HANDOFF');
+    const notice83 = buildStaffNotice({
+      threadId: 'cust_83',
+      senderName: 'Khách 83',
+      chatInput: 'cho xem ảnh thật mẫu số 1',
+      channel: 'zalo_oa',
+      staffThreadId: 'STAFF_GRP_83',
+      reason: 'FORCE_HANDOFF',
+      stateFile: TEMP_STATE
+    });
+    assert.equal(notice83.canNotifyStaff, true);
+    assert.equal(notice83.staffThreadId, 'STAFF_GRP_83');
+    assert.equal(notice83.needsTraining, true);
+    assert.equal(notice83.reason, 'FORCE_HANDOFF');
+    assert.ok(notice83.staffMessage.includes('FORCE_HANDOFF') && notice83.staffMessage.includes('train lại sau'));
+    console.log('[PASS] 83. Mandatory anti-fabrication prompt & staff-group training-case notice verified');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

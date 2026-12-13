@@ -279,10 +279,11 @@ export function mutePermanently({ threadId, senderName = 'Khách hàng', chatInp
 /**
  * Formats internal staff notification for SILENT_HANDOFF, enforcing Zero-Leak target check.
  */
-export function buildStaffNotice({ threadId, senderName = 'Khách hàng', chatInput = '', channel = 'zalo_oa', pageLabel = '', staffThreadId = '', msgType = 1, stateFile = DEFAULT_STATE_FILE }) {
+export function buildStaffNotice({ threadId, senderName = 'Khách hàng', chatInput = '', channel = 'zalo_oa', pageLabel = '', staffThreadId = '', msgType = 1, reason = '', stateFile = DEFAULT_STATE_FILE }) {
   const customerThreadId = String(threadId || '').trim();
-  const cleanStaffId = String(staffThreadId || '').trim();
+  const cleanStaffId = String(staffThreadId || process.env.SAND_STAFF_GROUP_ID || '').trim();
   const rawText = String(chatInput || '').replace(/\[Khách gửi ảnh[\s\S]*?\]/g, '').trim();
+  const cleanReason = String(reason || '').trim();
 
   let recentSample = '';
   try {
@@ -313,15 +314,18 @@ export function buildStaffNotice({ threadId, senderName = 'Khách hàng', chatIn
     customerThreadId,
     channel,
     pageLabel,
+    reason: cleanReason || 'UNHANDLED_OR_HANDOFF',
+    needsTraining: true,
     msgType: Number.isNaN(Number(msgType)) ? 1 : Number(msgType),
     staffMessage:
       `[BOT] 🔔 BÀN GIAO NHÂN VIÊN (SMART INTAKE)\n` +
       `• Kênh: ${channelBadge}${pageLabel ? ` — ${pageLabel}` : ''}\n` +
       `• Khách hàng: ${senderName}\n` +
       `• Thread ID: ${customerThreadId}\n` +
+      (cleanReason ? `• Lý do / Phân loại case: ${cleanReason}\n` : '') +
       (recentSample ? `• Mẫu khách vừa xem: ${recentSample}\n` : '') +
       `• Thông tin khách gửi: "${rawText || '(Gửi ảnh / yêu cầu đặt)'}"\n` +
-      `👉 Bot đã IM LẶNG hoàn toàn với khách. Nhắn /bot on khi xong để bật lại bot.`
+      `👉 Bot đã IM LẶNG hoàn toàn với khách (lưu log để train lại sau). Nhắn /bot on khi xong để bật lại bot.`
   };
 }
 
@@ -446,8 +450,10 @@ ${preJson.matchedCollectionsJson || '[]'}
 === TOP 4 MẪU PHÙ HỢP NHẤT (TÊN NGẮN GỌN "sn" + GIÁ THUÊ "gp") ===
 ${preJson.top5ProductsJson || '[]'}
 
-=== QUY TẮC BẮT BUỘC CHỐNG BỊA LINK, HIỂN THỊ GỌN & ĐỊNH DẠNG ĐẦU RA ===
-1. CHỐNG BỊA LINK TUYỆT ĐỐI: Chỉ được dùng NGUYÊN VĂN url từ matchedCollections, browseUrl, hoặc full_url / full_img từ top5ProductsJson.
+=== QUY TẮC BẮT BUỘC CHỐNG BỊA NỘI DUNG, HIỂN THỊ GỌN & ĐỊNH DẠNG ĐẦU RA ===
+1. NGHIÊM CẤM BỊA NỘI DUNG & BỊA LINK TUYỆT ĐỐI:
+   - Chỉ được dùng NGUYÊN VĂN url/ảnh từ matchedCollections, browseUrl, hoặc full_url / full_img từ top5ProductsJson.
+   - TUYỆT ĐỐI KHÔNG tự suy đoán hay bịa giá, bịa size, bịa số lượng tồn kho, bịa chất liệu, bịa chính sách, hoặc tự ghép ảnh/thông tin không có thật trong dữ liệu được cung cấp.
 2. XỬ LÝ THEO queryMode:
    - Nếu queryMode === "GENERAL_CATEGORY": Dùng đúng link đầu tiên trong matchedCollections. Trả lời ngắn gọn tự nhiên kèm link và hỏi số lượng + ngày lấy. Để "image_urls": [].
    - Nếu queryMode === "RAG_TOP5": Liệt kê ngắn gọn tối đa 4 mẫu theo đúng dạng:
@@ -458,12 +464,14 @@ ${preJson.top5ProductsJson || '[]'}
    - Nếu queryMode === "SPECIFIC_EXACT": Báo giá thuê (gp) ngắn gọn — lưu ý "(set XXXk)" là TỔNG GIÁ THUÊ CẢ SET (tuyệt đối không nói là giá mua), và nếu có chuỗi các món trong g thì báo đúng giá thuê từng món trong g (nếu khách hỏi mua lẻ thì nhắc mua đứt nhận may đo từ 10 bộ trở lên ạ), kèm full_url và 1–2 full_img thật vào "image_urls".
    - Nếu queryMode === "NO_EXACT_MATCH": Báo trung thực là hiện chưa thấy mẫu khớp đúng tiêu chí màu/tầm giá đó, mời khách xem thêm danh mục tại browseUrl (nếu có) hoặc nới nhẹ màu sắc/tầm giá; để "image_urls": [].
    - Nếu queryMode === "POLICY_OR_CHAT": Trả lời chính sách từ data_company.md, để "image_urls": [].
-3. BÀN GIAO NHÂN VIÊN (SILENT_HANDOFF):
-   - Trả về DUY NHẤT chuỗi SILENT_HANDOFF (không bọc JSON) khi:
+3. BÀN GIAO NHÂN VIÊN (SILENT_HANDOFF — LỆNH BẮT BUỘC):
+   - BẤT KỲ CASE NÀO KHÔNG THỂ LÀM ĐƯỢC, KHÔNG CHẮC CHẮN 100%, HOẶC THIẾU DỮ LIỆU ĐỂ TRẢ LỜI CHÍNH XÁC: BẮT BUỘC trả về DUY NHẤT chuỗi SILENT_HANDOFF (không bọc JSON, không tự bịa câu trả lời) để chuyển ngay cho nhân viên và hệ thống tự động báo về group nhân viên để train lại sau.
+   - Cụ thể các trường hợp bắt buộc trả về DUY NHẤT chuỗi SILENT_HANDOFF:
      * Khách đã cung cấp ngày lấy + số lượng để check kho/giữ đồ/đặt cọc.
+     * Khách hỏi thêm ảnh thật, góc chụp khác, cận cảnh của mẫu đang xem hoặc hỏi chi tiết/size/độ tuổi cụ thể của mẫu mà dữ liệu không ghi rõ.
      * Khách gửi ảnh tìm mẫu nhưng matchedCount === 0.
-     * Ship tỉnh, đặt may/mua sỉ >= 10 bộ, chiết khấu đoàn, khiếu nại, phụ kiện lẻ không có giá.
-     * Khách gửi link video/mạng xã hội ngoài (YouTube, TikTok, Facebook...), nhờ phối đồ theo bài hát/clip, hoặc nhắn nội dung hoàn toàn không liên quan đến trang phục/dịch vụ của Sand Outfit (bỏ qua, im lặng nhường nhân viên).
+     * Ship tỉnh, đặt may/mua sỉ >= 10 bộ, chiết khấu đoàn, khiếu nại, phụ kiện lẻ không có giá, hoặc đổi trả/đổi size.
+     * Khách gửi link video/mạng xã hội ngoài (YouTube, TikTok, Facebook...), nhờ phối đồ theo bài hát/clip, hoặc bất kỳ câu hỏi nào nằm ngoài phạm vi data_company.md và top5ProductsJson mà bot không thể tự xử lý chính xác.
 4. ĐỊNH DẠNG JSON ĐẦU RA BẮT BUỘC (khi bot tự trả lời):
    {
      "message": "câu tư vấn ngắn gọn thân thiện, xưng bạn, chữ thường đầu câu, tên mẫu ngắn + giá từng mẫu nếu ở RAG_TOP5, KHÔNG chèn link ảnh cdn.hstatic",

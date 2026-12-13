@@ -23,6 +23,25 @@ export function stripDiacriticsForSearch(s) {
     .toLowerCase();
 }
 
+/**
+ * Phân biệt sản phẩm Trẻ em vs Người lớn dựa trên cấu trúc kho Sand Outfit:
+ * - Mã SKU bắt đầu bằng K (KHM, KTN, KMB, KBL...) là đồ Trẻ em.
+ * - Danh mục chứa "TRẺ EM" hoặc tên/tag có "trẻ em / mầm non / cấp 1 / bé trai / bé gái / cho bé"
+ *   (loại trừ tên nhân vật người lớn như "Cô Bé Lọ Lem", "Cô Bé Quàng Khăn Đỏ").
+ */
+export function isKidsProduct(p) {
+  if (!p) return false;
+  const sku = String(p.sku || '').trim().toUpperCase();
+  const cNfc = String(p.c || '').toLowerCase();
+  const nNfc = String(p.n || '').toLowerCase()
+    .replace(/cô\s+bé\s+lọ\s+lem|cô\s+bé\s+quàng\s+khăn\s+đỏ|chú\s+bé|cậu\s+bé/gi, '');
+  const tNfc = String(p.t || '').toLowerCase();
+  if (/^K[A-Z]{1,4}\d+/.test(sku)) return true;
+  if (cNfc.includes('trẻ em')) return true;
+  if (/(?:trẻ\s+em|mầm\s+non|cấp\s*1|cho\s+bé|bé\s+trai|bé\s+gái)/i.test(nNfc + ' ' + tNfc)) return true;
+  return false;
+}
+
 export function shortName(rawName, maxLen = 40) {
   let s = String(rawName || '').normalize('NFC').trim();
   if (!s) return 'Mẫu Sand Outfit';
@@ -435,7 +454,7 @@ ${preJson.top5ProductsJson || '[]'}
      2. [sn] — [gp]
      ...
      Kèm lời mời: "ưng mẫu nào nhắn số 1-4 em gửi link chi tiết${preJson.hasMore ? ', hoặc nhắn xem thêm để xem tiếp nha' : ' nha'}"${(channelPolicy?.allowExternalLinks !== false && preJson.browseUrl) ? '\nXem thêm toàn bộ mẫu tại: ' + preJson.browseUrl : ''}. KHÔNG bao giờ đặt dấu ngoặc đơn () hay dấu phẩy/chấm sát ngay sau URL (luôn chừa khoảng trắng hoặc xuống dòng sau link). Đặt 4 ảnh thật (full_img) vào "image_urls". TUYỆT ĐỐI không in mã SKU hay chuỗi giá dài dòng.
-   - Nếu queryMode === "SPECIFIC_EXACT": Báo giá thuê (gp) ngắn gọn (nếu khách hỏi mua lẻ thì nhắc mua đứt nhận may đo từ 10 bộ trở lên ạ), kèm full_url và 1–2 full_img thật vào "image_urls".
+   - Nếu queryMode === "SPECIFIC_EXACT": Báo giá thuê (gp) ngắn gọn — lưu ý "(set XXXk)" là TỔNG GIÁ THUÊ CẢ SET (tuyệt đối không nói là giá mua), và nếu có chuỗi các món trong g thì báo đúng giá thuê từng món trong g (nếu khách hỏi mua lẻ thì nhắc mua đứt nhận may đo từ 10 bộ trở lên ạ), kèm full_url và 1–2 full_img thật vào "image_urls".
    - Nếu queryMode === "NO_EXACT_MATCH": Báo trung thực là hiện chưa thấy mẫu khớp đúng tiêu chí màu/tầm giá đó, mời khách xem thêm danh mục tại browseUrl (nếu có) hoặc nới nhẹ màu sắc/tầm giá; để "image_urls": [].
    - Nếu queryMode === "POLICY_OR_CHAT": Trả lời chính sách từ data_company.md, để "image_urls": [].
 3. BÀN GIAO NHÂN VIÊN (SILENT_HANDOFF):
@@ -652,17 +671,27 @@ function parsePartsList(gStr) {
   });
 }
 
-function extractMainPriceK(gStr, categoryStr) {
+function extractMainPriceK(gStr, categoryStr, skuHint = '', nameHint = '') {
   const parts = String(gStr || '').split('|').map(s => s.trim()).filter(Boolean);
   if (!parts.length) return null;
   const isAccCat = /(?:dao cu|phu kien)/i.test(normVi(categoryStr || ''));
   let targetParts = parts;
   if (!isAccCat && parts.length > 1) {
+    const skuNorm = String(skuHint || '').trim().toUpperCase();
+    if (skuNorm) {
+      const skuParts = parts.filter(p => p.toUpperCase().includes(skuNorm));
+      if (skuParts.length) {
+        const skuMatches = skuParts.join('|').match(/(\d+)\s*k\b/gi) || [];
+        const skuNums = skuMatches.map(m => parseInt(m, 10)).filter(n => !Number.isNaN(n) && n > 0);
+        if (skuNums.length) return Math.max(...skuNums);
+      }
+    }
     const mainParts = parts.filter(p =>
       /(?:bộ|áo|váy|set|trang phục|đầm|vest|yếm|hán phục|cổ phục|kimono|hanbok|sườn xám|nhật bình|ngũ thân|bà ba|tứ thân|jumpsuit)/i.test(p) &&
       !/(?:^quần\b|quần\s+váy|quần\s+lụa|quần\s+lẻ|khăn|xếp\s+nam|đội\s+đầu|xích|vòng|đai|nịt|mặt\s+nạ|ô\s+dù|quạt|găng\s+tay|vớ|tất|cài\s+tóc|trâm|nón|mấn|vấn|guốc|boot|giày|hài|cành|cỏ|trống|giỏ|nia|súng|búa|khiên|rìu|túi|bông\s+tai|hoa\s+tai|kính|mũ|tóc\s+giả|dây\s+chuyền|thắt\s+lưng)/i.test(p)
     );
-    targetParts = mainParts.length ? mainParts : [parts[0]];
+    const primaryParts = mainParts.filter(p => !/(?:áo\s+thun|áo\s+hai\s+dây|áo\s+2\s+dây|áo\s+ống|áo\s+lót|\bbra\b)/i.test(p));
+    targetParts = primaryParts.length ? primaryParts : (mainParts.length ? mainParts : [parts[0]]);
   }
   const matches = targetParts.join('|').match(/(\d+)\s*k\b/gi) || [];
   const nums = matches.map(m => parseInt(m, 10)).filter(n => !Number.isNaN(n) && n > 0);
@@ -676,8 +705,8 @@ function normalizeProductRecord(p) {
   const rawImgs = Array.isArray(p.imgs) && p.imgs.length ? p.imgs : (p.i ? [p.i] : []);
   const imgs = [...new Set(rawImgs.map(buildFullImg).filter(Boolean))].slice(0, 3);
   const hasParts = String(p.g || '').includes('|');
-  const extractedMainP = hasParts ? extractMainPriceK(p.g, p.c) : null;
-  const mainP = extractedMainP || ((typeof p.p === 'number' && p.p > 0) ? p.p : extractMainPriceK(p.g, p.c));
+  const extractedMainP = hasParts ? extractMainPriceK(p.g, p.c, p.sku, p.n) : null;
+  const mainP = extractedMainP || ((typeof p.p === 'number' && p.p > 0) ? p.p : extractMainPriceK(p.g, p.c, p.sku, p.n));
   const rec = {
     id: p.id || '',
     sku: p.sku || '',
@@ -1152,7 +1181,7 @@ const __prefilterOut = items.map(item => {
     };
   }
   const hasForceHandoff = hasProvincialShip || (tailorMatch && (tailorQty === null || tailorQty >= 10)) || /(?:chiết\s+khấu|khiếu\s+nại)/i.test(rawLower);
-  const hasQtySignal = /(?:\b\d+\s*(?:bộ|bo|cái|cai|chiếc|chiec|set|cặp|cap|đồ|do|người|nguoi)\b|\bmột\s+(?:bộ|cặp|set)\b|\bchỉ\s+1\b)/i.test(normRawOnly);
+  const hasQtySignal = /(?:\b\d+\s*(?:bộ|bo|cái|cai|chiếc|chiec|đôi|doi|set|cặp|cap|đồ|do|người|nguoi)\b|\bmột\s+(?:bộ|cặp|đôi|set)\b|\bchỉ\s+1\b)/i.test(normRawOnly);
   const hasDateSignal = /(?:ngay\s*\d+|mung\s*\d+|thu\s*[2-7]|chu\s*nhat|cuoi\s*tuan|hom\s*nay|ngay\s*mai|ngay\s*mot|\bmai\b|\bmot\b|tuan\s*sau|tuan\s*toi|thang\s*\d+|\d{1,2}\s*[\/\-]\s*\d{1,2})/i.test(normRawOnly);
   const isCalcQuestionOnly = /(?:het\s+bao\s+nhieu|tinh\s+tien|tong\s+(?:cong|tien|het)|bao\s+nhieu\s+tien|tinh\s+ca\s+vat)/i.test(normRawOnly);
   const hasDirectAvailWithQtyDate = hasQtySignal && hasDateSignal && !isCalcQuestionOnly && /(?:có\s+không|có\s+ko|còn|đặt|thuê|lấy|giữ|check)/i.test(rawLower);
@@ -1160,7 +1189,7 @@ const __prefilterOut = items.map(item => {
 
   const activeSess = getSessionTopK(threadId, restJson.savedMemory);
   const hasActiveCtx = Boolean(activeSess?.activeProduct || (Array.isArray(activeSess?.items) && activeSess.items.length > 0));
-  if ((prevPending || hasDirectAvailWithQtyDate || (hasActiveCtx && hasQtySignal && hasDateSignal && !isCalcQuestionOnly)) && (hasQtySignal || hasDateSignal || /\bsize\b|\b\d{2,3}\s*kg\b|\b1m\d{1,2}\b/i.test(normRawOnly))) {
+  if ((prevPending || hasDirectAvailWithQtyDate || (hasActiveCtx && hasQtySignal && hasDateSignal && !isCalcQuestionOnly)) && (hasQtySignal || hasDateSignal || /\bsize\b|\b\d{1,3}\s*(?:kg|cm)\b|\b1m\d{1,2}\b|\b(?:cao|nang)\s+\d/i.test(normRawOnly))) {
     // Customer just answered the Smart Intake question -> immediately trigger SILENT_HANDOFF!
     setPendingHandoff(threadId, null);
     return {
@@ -1171,7 +1200,12 @@ const __prefilterOut = items.map(item => {
         fastPathOutput: 'SILENT_HANDOFF',
         output: 'SILENT_HANDOFF',
         queryMode: 'SILENT_HANDOFF',
-        intakeSummary: { originalNeed: prevPending?.need || (activeSess?.activeProduct?.sn || activeSess?.items?.[0]?.sn || ''), details: rawTextOnly },
+        intakeSummary: {
+          originalNeed: prevPending?.need
+            || (restJson.quoteProduct ? `${restJson.quoteProduct.sn || ''} (${restJson.quoteProduct.sku || ''})`.trim() : '')
+            || (activeSess?.activeProduct?.sn || activeSess?.items?.[0]?.sn || ''),
+          details: rawTextOnly
+        },
         matchedCount: 0,
         topProducts: [],
         top5Products: []
@@ -1234,6 +1268,41 @@ const __prefilterOut = items.map(item => {
   // If user moved on to another topic (not stock/booking and didn't provide date/qty), clear stale pendingHandoff
   if (prevPending && !hasStockOrBookIntent && rawTextOnly.length > 3) {
     setPendingHandoff(threadId, null);
+  }
+
+  // Trường hợp khách hỏi theo độ tuổi (ví dụ "đồ cho bé gái 6 tuổi") nhưng chưa nêu chiều cao/cân nặng:
+  // Bot hỏi xin chiều cao cân nặng trước, lượt sau khách trả lời số đo -> tự động SILENT_HANDOFF cho nhân viên
+  const hasHeightOrWeight = /(?:\b1m\d{1,2}\b|\b\d{1,3}\s*(?:kg|cm)\b|\b(?:cao|nang)\s+\d)/i.test(normRawOnly);
+  const isAgeWithoutMeasurements = !restJson.hasUserImage && !hasForceHandoff &&
+    /(?:\b\d{1,2}\s*tuổi\b|mầm\s*non|cấp\s*1|tiểu\s*học)/i.test(rawLower) &&
+    !hasHeightOrWeight &&
+    !/\bsize\b/i.test(normRawOnly);
+  if (isAgeWithoutMeasurements) {
+    const askAgeMsg = 'dạ để shop kiểm tra đúng mẫu vừa vặn nhất cho bé, bạn cho em xin thêm chiều cao và cân nặng của bé nha ạ';
+    setPendingHandoff(threadId, { need: rawTextOnly, stage: 'age_need_measurements' });
+    const fastOut = JSON.stringify({ message: askAgeMsg, image_urls: [] });
+    return {
+      json: {
+        ...restJson,
+        fastPathReply: true,
+        fastPathType: 'SMART_INTAKE_ASK',
+        fastPathOutput: fastOut,
+        output: fastOut,
+        queryMode: 'SMART_INTAKE_ASK',
+        matchedCount: 0,
+        detectedKeywords: {
+          skus: [],
+          types: [],
+          colors: [],
+          materials: [],
+          genders: ['bé'],
+          priceFilter: { minP: null, maxP: null, preferCheapest: false },
+          extra: []
+        },
+        topProducts: [],
+        top5Products: []
+      }
+    };
   }
   const hasHandoffIntent = hasStockOrBookIntent || hasForceHandoff;
 
@@ -1477,10 +1546,38 @@ const __prefilterOut = items.map(item => {
     }
   }
 
-  // === FAST-PATH 2b+: Hỏi tiếp chi tiết / phụ kiện kèm theo của mẫu vừa xem (activeProduct) ===
+  // === FAST-PATH 2b-acc: Khách hỏi phụ kiện có đi kèm theo bộ đồ không -> chuyển thẳng nhân viên ===
+  const asksSuggestPairing = /(?:phoi\s+(?:kem|them|voi|cung)|goi\s+y|nen\s+(?:phoi|mang|deo)|phu\s+kien\s+(?:gi|nao)\s+(?:dep|hop))/i.test(normRawOnly);
+  const asksIncludedAccessory = !restJson.hasUserImage && !asksSuggestPairing &&
+    /(?:co\s+(?:di\s+)?kem|di\s+kem\s+(?:voi\s+)?(?:tui|non|man|van|quat|giay|boot|phu\s+kien|dao\s+cu|tram|khan|ao|quan|vay|nhu\s+hinh)|kem\s+(?:theo\s+)?(?:tui|non|man|van|quat|giay|boot|phu\s+kien|dao\s+cu|tram|khan)\s+(?:khong|ko|k\b|nhu\s+hinh)|co\s+bao\s+gom\s+(?:tui|non|man|van|quat|giay|boot|phu\s+kien|dao\s+cu))/i.test(normRawOnly);
+  if (asksIncludedAccessory) {
+    const idxMatch = normRawOnly.match(/(?:bo|mau|set|cai|so)\s*(?:so\s*)?([1-9])\b/i);
+    const idxTarget = idxMatch ? savedTopK[Number(idxMatch[1]) - 1] : null;
+    const refTarget = idxTarget || savedSession?.activeProduct || savedTopK[0] || null;
+    return {
+      json: {
+        ...restJson,
+        fastPathReply: true,
+        fastPathType: 'ACCESSORY_INCLUDED_HANDOFF',
+        fastPathOutput: 'SILENT_HANDOFF',
+        output: 'SILENT_HANDOFF',
+        queryMode: 'SILENT_HANDOFF',
+        intakeSummary: {
+          originalNeed: refTarget ? `${refTarget.sn || refTarget.n} (${refTarget.sku || ''})` : 'Khách hỏi phụ kiện đi kèm bộ đồ',
+          details: rawTextOnly
+        },
+        detectedKeywords: { types: [], colors: [], materials: [], genders: [] },
+        matchedCount: 0,
+        topProducts: [],
+        top5Products: []
+      }
+    };
+  }
+
+  // === FAST-PATH 2b+: Hỏi tiếp chi tiết của mẫu vừa xem (activeProduct) ===
   const activeFollowTarget = savedSession?.activeProduct || savedTopK[0] || null;
   const refersExplicitlyToCurrent = /(?:bo\s+nay|mau\s+nay|set\s+nay|cai\s+nay|mau\s+tren|mau\s+vua\s+roi)/i.test(normRawOnly);
-  const asksDetailsOrAcc = /(?:bao\s+gom|gom\s+nhung|may\s+mon|co\s+kem|kem\s+(?:man|van|non|quat|phu\s+kien|gi)|chat\s+lieu|vai\s+gi|gia\s+(?:bao\s+nhieu|sao|nhieu|the\s+nao|thue)|bao\s+nhieu\s+tien|nhieu\s+tien)/i.test(normRawOnly);
+  const asksDetailsOrAcc = /(?:bao\s+gom|gom\s+nhung|may\s+mon|chat\s+lieu|vai\s+gi|gia\s+(?:bao\s+nhieu|sao|nhieu|the\s+nao|thue)|bao\s+nhieu\s+tien|nhieu\s+tien)/i.test(normRawOnly);
   const asksAboutCurrentItem =
     !restJson.hasUserImage &&
     !hasHandoffIntent &&
@@ -1492,18 +1589,8 @@ const __prefilterOut = items.map(item => {
     const tItem = activeFollowTarget;
     const tSn = tItem.sn || shortName(tItem.n);
     const tGp = tItem.gp || shortPrice(tItem);
-    const tNameNorm = normVi(tItem.n + ' ' + (tItem.t || ''));
-    const asksAccessory = /(?:co\s+kem|kem\s+(?:man|van|non|quat|phu\s+kien|gi))/i.test(normRawOnly);
     let msg = '';
-    if (asksAccessory) {
-      const askedAcc = (normRawOnly.match(/\b(man|van|non|quat|phu\s+kien)\b/i) || [])[1] || 'phụ kiện';
-      const hasMention = tNameNorm.includes('kem ' + askedAcc) || (askedAcc === 'man' && tNameNorm.includes('kem van')) || (askedAcc === 'van' && tNameNorm.includes('kem man')) || tNameNorm.includes('kem ');
-      if (hasMention) {
-        msg = `dạ mẫu ${tSn} (${tGp}) có ghi thông tin đi kèm theo tên mẫu (${tItem.n}) nha bạn, xem chi tiết tại ${tItem.full_url} ạ`;
-      } else {
-        msg = `dạ mẫu ${tSn} (${tGp}) trên web chưa ghi chi tiết có kèm ${askedAcc === 'man' ? 'mấn' : askedAcc === 'van' ? 'vấn' : askedAcc} không ạ, bạn xem tại ${tItem.full_url} hoặc nhắn ngày lấy & số lượng để nhân viên kiểm tra trực tiếp cho mình nha`;
-      }
-    } else if (tItem.g && tItem.g.includes('|') && /(?:bao\s+gom|gom\s+nhung|may\s+mon|chi\s+tiet)/i.test(normRawOnly)) {
+    if (tItem.g && tItem.g.includes('|') && /(?:bao\s+gom|gom\s+nhung|may\s+mon|chi\s+tiet)/i.test(normRawOnly)) {
       const parts = tItem.g.split('|').map(s => {
         const i = s.lastIndexOf(':');
         return i > 0 ? `${s.slice(0, i).trim()}: ${s.slice(i + 1).trim()}` : s.trim();
@@ -1885,13 +1972,13 @@ const __prefilterOut = items.map(item => {
     extraPhrases.push(`${extraKws[i]} ${extraKws[i + 1]}`);
   }
 
-  const matchedCollections = matchCollections(chatNorm, detectedTypes, detectedGenders, collectionsMap);
   const userWantsAccessory = detectedTypes.some(t => /(?:đạo cụ|phụ kiện|mấn|vấn|quạt|nón|giày|boot|tóc giả|khăn|guốc|hài|trâm|hoa\s+sen|cành|gùi|khèn)/i.test(t));
   const BROAD_GROUP_TYPES = new Set(['dân tộc', 'việt phục', 'cổ phục', 'các nước', 'truyền thống', 'trang phục truyền thống', 'hóa trang', 'cosplay', 'đạo cụ', 'phụ kiện']);
   const GENERIC_GARMENT_TYPES = new Set(['váy', 'áo', 'quần', 'đầm', 'đồ', 'múa', 'trang phục', 'biểu diễn', 'văn nghệ']);
   const specificTypes = detectedTypes.filter(t => !BROAD_GROUP_TYPES.has(t));
   const concreteTypes = specificTypes.filter(t => !GENERIC_GARMENT_TYPES.has(t));
   const baseRequiredTypes = concreteTypes.length > 0 ? concreteTypes : (specificTypes.length > 0 ? specificTypes : detectedTypes);
+  const matchedCollections = matchCollections(chatNorm, baseRequiredTypes, detectedGenders, collectionsMap);
   const wantsThaiEthnic = detectedTypes.includes('thái') && !detectedTypes.includes('thái lan');
 
   function scoreCatalog({ requireMaterial = true, requireColor = true, requireGender = true, reqTypes = baseRequiredTypes } = {}) {
@@ -1967,9 +2054,13 @@ const __prefilterOut = items.map(item => {
 
       for (const g of detectedGenders) {
         const gTarget = (g === 'bé' || g === 'trẻ em') ? 'trẻ em' : g;
-        const gNorm = normVi(gTarget);
-        if (p.gen.includes(gTarget) || hasNormWord(nNorm, gNorm) || hasNormWord(cNorm, gNorm) || hasNormWord(tNorm, gNorm)) {
-          genderScore += 25;
+        if (gTarget === 'trẻ em') {
+          if (isKidsProduct(p)) genderScore += 35;
+        } else {
+          const gNorm = normVi(gTarget);
+          if (p.gen.includes(gTarget) || hasNormWord(nNorm, gNorm) || hasNormWord(cNorm, gNorm) || hasNormWord(tNorm, gNorm)) {
+            genderScore += 25;
+          }
         }
       }
 
@@ -2016,7 +2107,7 @@ const __prefilterOut = items.map(item => {
   }
 
   let scored = scoreCatalog({ requireMaterial: true, requireColor: true, requireGender: true, reqTypes: baseRequiredTypes });
-  if (scored.length === 0 && concreteTypes.length > 0 && specificTypes.length > concreteTypes.length) {
+  if (restJson.hasUserImage && scored.length === 0 && concreteTypes.length > 0 && specificTypes.length > concreteTypes.length) {
     scored = scoreCatalog({ requireMaterial: true, requireColor: true, requireGender: true, reqTypes: specificTypes });
   }
   if (scored.length === 0 && detectedGenders.length > 0) {
@@ -2181,6 +2272,7 @@ const __prefilterOut = items.map(item => {
   const compactTop4 = page4Products.map((p, i) => ({
     stt: i + 1,
     sku: p.sku,
+    nhom: p.nhom || (isKidsProduct(p) ? 'Trẻ em' : 'Người lớn'),
     sn: p.sn || shortName(p.n),
     gp: p.gp || shortPrice(p),
     m: p.m,
@@ -2225,4 +2317,76 @@ const __prefilterOut = items.map(item => {
   };
 });
   return __prefilterOut[0].json;
+}
+
+/**
+ * Merges consecutive fragments of a single intent (e.g. "ghé thử giày" + "5h30-6h00",
+ * or "áo dài" + "màu đỏ dưới 200k") while keeping distinct questions separate so
+ * multi-question bursts are each answered in full.
+ */
+const BATCH_TYPE_HINTS = [
+  'váy múa sen', 'váy sen', 'múa sen', 'bông cổ vũ', 'bông tua',
+  'tứ thân', 'bà ba', 'áo dài', 'váy yếm', 'yếm', 'vest', 'hiện đại', 'váy múa', 'múa',
+  'cổ trang', 'hán phục', 'việt phục', 'nhật bình', 'áo tấc', 'ngũ thân', 'giao lĩnh',
+  'dân tộc', 'khơ me', 'h mông', 'ê đê', 'chăm', 'thái lan', 'hanbok', 'kimono', 'yukata',
+  'sườn xám', 'cosplay', 'hóa trang', 'váy', 'đầm', 'áo khoác', 'jumpsuit', 'hầu đồng',
+  'chú hề', 'noel', 'tết', 'dạ hội', 'công sở', 'thể thao', 'học sinh', 'quân phục',
+  'lính', 'bộ đội', 'công an', 'bác sĩ', 'phù thủy', 'công chúa', 'hoàng tử', 'nữ hoàng',
+  'outfit', 'sơ mi', 'chân váy', 'boot', 'giày', 'nón', 'mấn', 'vấn', 'quạt', 'phụ kiện',
+  'đạo cụ', 'hiphop', 'kpop', 'disco', 'cổ động', 'flashmob', 'nhảy', 'biểu diễn',
+  'văn nghệ', 'cô dâu', 'chú rể', 'cao bồi', 'cướp biển', 'siêu nhân', 'tây tạng', 'ấn độ',
+  'âu lạc', 'mascot', 'bê tráp', 'bê lễ', 'áo gile', 'áo phao', 'maxi'
+];
+
+export function splitOrMergeBatchMessages(items = []) {
+  const list = Array.isArray(items) ? items.filter(Boolean) : [];
+  if (list.length <= 1) return list.map(it => ({ ...it }));
+
+  const normBatchText = (s) => stripDiacriticsForSearch(String(s || '')).toLowerCase().replace(/\s+/g, ' ').trim();
+  const hasPhraseWord = (hay, needle) => {
+    if (!hay || !needle) return false;
+    const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|\\s|[,.;:!?/()])${esc}(?:$|\\s|[,.;:!?/()])`, 'i').test(hay);
+  };
+
+  const hasIndependentIntent = (txt) => {
+    const n = normBatchText(txt);
+    if (!n) return false;
+    const hasPolicy = /(?:dia\s+chi|o\s+dau|gio\s+mo\s+cua|may\s+gio|dong\s+cua|quy\s+dinh|dat\s+coc|the\s+chan|giat\s+ui|lam\s+rach|hoa\s+don|vat|hotline|sdt|ship\s+tinh|phi\s+ship)/i.test(n);
+    const hasType = BATCH_TYPE_HINTS.some(t => hasPhraseWord(n, normBatchText(t)));
+    const hasBookingHandoff = /(?:\b\d+\s*(?:bo|cai|doi|chiec|set)\b.*(?:ngay\s*\d|mung\s*\d|\d{1,2}\/\d{1,2}|size\s+[a-z0-9]+))|(?:(?:ngay\s*\d|mung\s*\d|\d{1,2}\/\d{1,2}).*\b\d+\s*(?:bo|cai|doi|chiec|set)\b)/i.test(n);
+    return hasPolicy || hasType || hasBookingHandoff;
+  };
+
+  const isPureFragment = (txt) => {
+    const n = normBatchText(txt);
+    if (!n) return true;
+    if (/^(?:khoang|tam|luc|vao)?\s*\d{1,2}\s*(?:h|gio|:)\s*\d{0,2}(?:\s*[-–den]+\s*\d{1,2}\s*(?:h|gio|:)?\s*\d{0,2})?$/i.test(n)) return true;
+    if (/^(?:mau\s+[a-z\s]+|duoi\s+\d+(?:k|tr|trieu)|tren\s+\d+(?:k|tr|trieu)|tu\s+\d+.*den\s+\d+|size\s*[smlxl0-9]+|1m\d{1,2}.*\d+\s*kg|\d+\s*kg)$/i.test(n)) return true;
+    const words = n.split(/\s+/).filter(Boolean);
+    return words.length <= 4 && !hasIndependentIntent(txt);
+  };
+
+  const merged = [];
+  for (const raw of list) {
+    const cur = { ...raw, text: String(raw.text || raw.message || '').trim() };
+    if (merged.length === 0) {
+      merged.push(cur);
+      continue;
+    }
+    const prev = merged[merged.length - 1];
+    const hasSeparateMediaOrQuote = Boolean(cur.imageBase64 || cur.quoteProduct || cur.replyToMessageId);
+    const prevHasType = BATCH_TYPE_HINTS.some(t => hasPhraseWord(normBatchText(prev.text), normBatchText(t)));
+    const curIsBooking = /(?:\b\d+\s*(?:bo|cai|doi|chiec|set)\b.*(?:ngay\s*\d|mung\s*\d|\d{1,2}\/\d{1,2}|size\s+[a-z0-9]+))|(?:(?:ngay\s*\d|mung\s*\d|\d{1,2}\/\d{1,2}).*\b\d+\s*(?:bo|cai|doi|chiec|set)\b)/i.test(normBatchText(cur.text));
+
+    // If previous message was a product search and current message is an independent booking/handoff or another product/policy question, keep separate!
+    if (hasSeparateMediaOrQuote || (prevHasType && curIsBooking) || (hasIndependentIntent(cur.text) && !isPureFragment(cur.text))) {
+      merged.push(cur);
+    } else if (isPureFragment(cur.text)) {
+      prev.text = [prev.text, cur.text].filter(Boolean).join('\n');
+    } else {
+      merged.push(cur);
+    }
+  }
+  return merged;
 }

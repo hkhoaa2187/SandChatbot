@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Sand Outfit — Giả lập Zalo × Chat AI (Local Only)</title>
+  <title>Sand OmniAI — Khung Khách Test Logic (Zalo Simulator)</title>
   <style>
     :root {
       --zalo-blue: #0068ff;
@@ -251,6 +251,14 @@
         <span class="tag">Test Fix • Budget / Slang</span>
         <span>budget 400 ca co do ao dai khong</span>
       </button>
+      <button class="quick-chip" onclick="quickAsk('tầm 500k - 1tr có váy dạ hội không')">
+        <span class="tag">Test Fix • Đầm Dạ Hội</span>
+        <span>tầm 500k - 1tr có váy dạ hội không</span>
+      </button>
+      <button class="quick-chip" onclick="quickAsk('tìm váy công chúa cho bé gái 6 tuổi')">
+        <span class="tag">Test Fix • Theo tuổi → Handoff</span>
+        <span>tìm váy công chúa cho bé gái 6 tuổi</span>
+      </button>
       <button class="quick-chip" onclick="quickAsk('ao dai lua do')">
         <span class="tag">Test Fix • Không dấu</span>
         <span>ao dai lua do</span>
@@ -276,6 +284,7 @@
         <button class="hdr-btn" onclick="openCatalogModal()">🔍 Tra Kho SP</button>
         <button class="hdr-btn" onclick="openSettings()">⚙️ Cài đặt AI</button>
         <button class="hdr-btn" id="drawerToggleBtn" onclick="toggleDrawer()">🛠️ Bảng NV &amp; Debug</button>
+        <a class="hdr-btn" href="/sand_omniai.html" style="text-decoration:none; color:inherit;">📊 OmniAI Dashboard</a>
       </div>
     </header>
 
@@ -295,6 +304,13 @@
           </div>
         </div>
         <button class="tool-btn" onclick="clearPendingImage()">Xóa ảnh</button>
+      </div>
+      <div style="display:flex; align-items:center; justify-content:space-between; padding:0 2px 6px; gap:10px;">
+        <label style="font-size:11.5px; color:#475569; display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+          <input type="checkbox" id="chkDebounce" checked />
+          <span>Gom tin liên tiếp (Debounce 4.5s — cho phép nhắn nhiều câu dồn)</span>
+        </label>
+        <span id="debounceStatus" style="font-size:11.5px; color:#0068ff; font-weight:600;"></span>
       </div>
       <div class="composer-row">
         <input type="file" id="fileInput" accept="image/*" style="display:none" onchange="handleFilePick(event)" />
@@ -349,13 +365,6 @@
             <option value="gemini-3.8-flash">gemini-3.8-flash</option>
             <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
           </select>
-        </div>
-      </div>
-
-      <div class="opt-card" id="opt-n8n" onclick="selectEngine('n8n')">
-        <label><input type="radio" name="eng" value="n8n" /> Kết nối n8n Chat Trigger Local</label>
-        <div class="opt-fields" onclick="event.stopPropagation()">
-          <input type="text" id="cfgN8nUrl" placeholder="http://localhost:5678/webhook/sandoutfit-local-chat-test/chat" />
         </div>
       </div>
 
@@ -520,16 +529,16 @@
         const s = JSON.parse(localStorage.getItem('sand_sim_settings') || '{}');
         let model = s.model || 'gemini-3.5-flash-lite';
         if (!ALLOWED_MODELS.has(model)) model = 'gemini-3.5-flash-lite';
+        const engine = s.engine === 'gemini' ? 'gemini' : 'mock';
         return {
-          engine: s.engine || 'mock',
+          engine,
           apiKey: s.apiKey || '',
           model,
-          n8nUrl: s.n8nUrl || 'http://localhost:5678/webhook/sandoutfit-local-chat-test/chat',
           supabaseUrl: s.supabaseUrl || '',
           supabaseKey: s.supabaseKey || ''
         };
       } catch {
-        return { engine: 'mock', apiKey: '', model: 'gemini-3.5-flash-lite', n8nUrl: 'http://localhost:5678/webhook/sandoutfit-local-chat-test/chat', supabaseUrl: '', supabaseKey: '' };
+        return { engine: 'mock', apiKey: '', model: 'gemini-3.5-flash-lite', supabaseUrl: '', supabaseKey: '' };
       }
     }
 
@@ -617,7 +626,7 @@
     }
 
     function renderHeader() {
-      const engLabel = settings.engine === 'gemini' ? `Gemini (${settings.model})` : settings.engine === 'n8n' ? 'n8n Local' : 'Offline RAG';
+      const engLabel = settings.engine === 'gemini' ? `Gemini (${settings.model})` : 'Offline RAG';
       document.getElementById('enginePill').textContent = engLabel;
 
       const statusPill = document.getElementById('botStatusPill');
@@ -940,7 +949,6 @@
       selectEngine(settings.engine);
       document.getElementById('cfgApiKey').value = settings.apiKey;
       document.getElementById('cfgModel').value = settings.model;
-      document.getElementById('cfgN8nUrl').value = settings.n8nUrl;
       document.getElementById('cfgSupabaseUrl').value = settings.supabaseUrl || '';
       document.getElementById('cfgSupabaseKey').value = settings.supabaseKey || '';
       document.getElementById('sbTestStatus').textContent = '';
@@ -950,8 +958,9 @@
       document.getElementById('settingsModal').classList.remove('open');
     }
     function selectEngine(eng) {
-      for (const k of ['mock', 'gemini', 'n8n']) {
+      for (const k of ['mock', 'gemini']) {
         const card = document.getElementById('opt-' + k);
+        if (!card) continue;
         card.classList.toggle('selected', k === eng);
         card.querySelector('input[type=radio]').checked = (k === eng);
       }
@@ -983,7 +992,6 @@
         engine: checked,
         apiKey: document.getElementById('cfgApiKey').value.trim(),
         model: document.getElementById('cfgModel').value,
-        n8nUrl: document.getElementById('cfgN8nUrl').value.trim(),
         supabaseUrl: document.getElementById('cfgSupabaseUrl').value.trim(),
         supabaseKey: document.getElementById('cfgSupabaseKey').value.trim()
       };
@@ -1042,8 +1050,38 @@
       sendMessage();
     }
 
+    const threadStreams = new Map();
+    function ensureThreadStream(threadId) {
+      if (threadStreams.has(threadId)) return;
+      const es = new EventSource('/api/chat/stream?threadId=' + encodeURIComponent(threadId));
+      es.addEventListener('batch_queued', (ev) => {
+        const info = JSON.parse(ev.data || '{}');
+        const stEl = document.getElementById('debounceStatus');
+        if (stEl && activeId === threadId) {
+          stEl.textContent = info.inFlight
+            ? `⏳ Bot đang trả lời lô trước — đã xếp ${info.pendingCount} tin mới vào hàng đợi...`
+            : `⏳ Đang chờ gom tin (4.5s) — đã nhận ${info.pendingCount} tin...`;
+        }
+      });
+      es.addEventListener('turn_result', (ev) => {
+        const data = JSON.parse(ev.data || '{}');
+        const sess = sessions.find(x => x.id === threadId);
+        if (sess) {
+          applyTurnResult(sess, data);
+          renderAll();
+        }
+      });
+      es.addEventListener('batch_done', () => {
+        const stEl = document.getElementById('debounceStatus');
+        if (stEl && activeId === threadId) stEl.textContent = '';
+      });
+      threadStreams.set(threadId, es);
+    }
+
     async function sendMessage() {
-      if (isSending || activeId === STAFF_ID) return;
+      if (activeId === STAFF_ID) return;
+      const useDebounce = Boolean(document.getElementById('chkDebounce')?.checked);
+      if (!useDebounce && isSending) return;
       const inp = document.getElementById('msgInput');
       const text = inp.value.trim();
       const img = pendingImg;
@@ -1053,14 +1091,38 @@
       clearPendingImage();
       const s = getActiveSession();
       s.messages.push({ role: 'user', text: text || '(Đã gửi ảnh)', userImg: img?.dataUrl || '', time: nowStr() });
+      renderAll();
 
-      await dispatchTurn(s, {
+      const payloadExtra = {
         text,
         isSelf: false,
         imageBase64: img?.base64 || '',
         imageMimeType: img?.mimeType || '',
         mockPhotoType: document.getElementById('mockPhotoType').value
-      });
+      };
+
+      if (useDebounce) {
+        ensureThreadStream(s.id);
+        await fetch('/api/chat/enqueue', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            threadId: s.id,
+            senderName: s.name,
+            staffThreadId: 'STAFF_GROUP_LOCAL',
+            engine: settings.engine,
+            apiKey: settings.engine === 'gemini' ? settings.apiKey : '',
+            model: settings.model,
+            supabaseUrl: settings.supabaseUrl || '',
+            supabaseKey: settings.supabaseKey || '',
+            debounceMs: 4500,
+            ...payloadExtra
+          })
+        });
+        return;
+      }
+
+      await dispatchTurn(s, payloadExtra);
     }
 
     async function simulateStaff(text) {
@@ -1101,6 +1163,44 @@
       renderAll();
     }
 
+    function applyTurnResult(session, data) {
+      session.muted = Boolean(data.state?.mutedThreads?.[session.id]);
+      session.lastDebug = data.debug || data;
+
+      if (data.status === 'replied') {
+        session.lastBotText = data.replyText;
+        session.messages.push({
+          role: 'bot',
+          text: data.replyText,
+          images: data.imageUrls || [],
+          topKButtons: data.topKButtons || [],
+          time: nowStr()
+        });
+      } else if (data.status === 'silent_handoff') {
+        session.messages.push({
+          role: 'sys',
+          text: '🔇 Bot IM LẶNG hoàn toàn với khách (SILENT_HANDOFF) & đã chuyển sang Nhóm Nhân Viên.',
+          time: nowStr()
+        });
+        if (data.staffNotice?.staffMessage) {
+          staffMessages.push({
+            role: 'bot',
+            isHandoff: true,
+            text: data.staffNotice.staffMessage,
+            reopenThreadId: session.id,
+            time: nowStr()
+          });
+          if (activeId !== STAFF_ID) staffUnread += 1;
+        }
+      } else {
+        session.messages.push({
+          role: 'sys',
+          text: `🛡️ Bộ lọc chặn (${data.status}): ${data.debug?.gate || ''}`,
+          time: nowStr()
+        });
+      }
+    }
+
     async function dispatchTurn(session, extra) {
       isSending = true;
       renderAll();
@@ -1115,48 +1215,13 @@
             engine: settings.engine,
             apiKey: settings.engine === 'gemini' ? settings.apiKey : '',
             model: settings.model,
-            n8nWebhookUrl: settings.n8nUrl,
             supabaseUrl: settings.supabaseUrl || '',
             supabaseKey: settings.supabaseKey || '',
             ...extra
           })
         });
         const data = await res.json();
-        session.muted = Boolean(data.state?.mutedThreads?.[session.id]);
-        session.lastDebug = data.debug || data;
-
-        if (data.status === 'replied') {
-          session.lastBotText = data.replyText;
-          session.messages.push({
-            role: 'bot',
-            text: data.replyText,
-            images: data.imageUrls || [],
-            topKButtons: data.topKButtons || [],
-            time: nowStr()
-          });
-        } else if (data.status === 'silent_handoff') {
-          session.messages.push({
-            role: 'sys',
-            text: '🔇 Bot IM LẶNG hoàn toàn với khách (SILENT_HANDOFF) & đã chuyển sang Nhóm Nhân Viên.',
-            time: nowStr()
-          });
-          if (data.staffNotice?.staffMessage) {
-            staffMessages.push({
-              role: 'bot',
-              isHandoff: true,
-              text: data.staffNotice.staffMessage,
-              reopenThreadId: session.id,
-              time: nowStr()
-            });
-            if (activeId !== STAFF_ID) staffUnread += 1;
-          }
-        } else {
-          session.messages.push({
-            role: 'sys',
-            text: `🛡️ Bộ lọc chặn (${data.status}): ${data.debug?.gate || ''}`,
-            time: nowStr()
-          });
-        }
+        applyTurnResult(session, data);
       } catch (err) {
         session.messages.push({ role: 'sys', text: 'Lỗi kết nối simulator: ' + err.message, time: nowStr() });
       } finally {

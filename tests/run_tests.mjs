@@ -25,8 +25,10 @@ import {
   stripExternalLinksForPlatform,
   parseAndSanitizeReply,
   buildStaffNotice,
-  buildAgentSystemPrompt
+  buildAgentSystemPrompt,
+  splitOrMergeBatchMessages
 } from '../core_engine.mjs';
+import { createThreadBatchQueue } from '../batch_queue.mjs';
 
 const require = createRequire(import.meta.url);
 const WORKSPACE = process.cwd();
@@ -732,9 +734,14 @@ try {
     assert.equal(jDaHoiRange.debug.detectedKeywords.priceFilter.minP, 500);
     assert.equal(jDaHoiRange.debug.detectedKeywords.priceFilter.maxP, 1000);
     assert.ok(jDaHoiRange.replyText.includes('Váy Dạ Hội'), `Expected real Váy Dạ Hội gowns, got: ${jDaHoiRange.replyText}`);
+    assert.ok(jDaHoiRange.replyText.includes('https://sandoutfit.com/collections/dam-da-hoi-thiet-ke'), `Expected Đầm Dạ Hội Thiết Kế collection URL, got: ${jDaHoiRange.replyText}`);
+    assert.ok(!jDaHoiRange.replyText.includes('tu-than-vay-yem'), `Tứ Thân Váy Yếm leaked into Váy Dạ Hội: ${jDaHoiRange.replyText}`);
     const jDaHoiUnder = await postChat('http-adv-51b', 'váy dạ hội dưới 1 triệu');
     assert.equal(jDaHoiUnder.debug.detectedKeywords.priceFilter.maxP, 1000);
     assert.ok(!jDaHoiUnder.replyText.includes('1500k'), '1500k leaked above 1 triệu cap');
+    const jDaHoi500 = await postChat('http-adv-51c', 'váy dạ hội dưới 500k');
+    assert.equal(jDaHoi500.debug.queryMode, 'NO_EXACT_MATCH');
+    assert.ok(jDaHoi500.replyText.includes('dam-da-hoi-thiet-ke'), `Expected Đầm Dạ Hội Thiết Kế link on 0-match: ${jDaHoi500.replyText}`);
     console.log('[PASS] 51. "váy dạ hội" != "da" & "500k - 1tr" / "1 triệu" budget filter');
 
     // 52. Multi-word pick ("chọn mẫu 1", "lấy số 2") after pagination & friendly PICK_OUT_OF_RANGE on "mẫu 5"
@@ -797,14 +804,21 @@ try {
     assert.ok(jCouple.replyText.includes('cap-doi'), `Expected couple collection URL, got: ${jCouple.replyText}`);
     console.log('[PASS] 55. Thần Tài / Cô Tấm exact phrase boost, beach -> Maxi/Hawaii & đồ đôi -> cặp đôi');
 
-    // 56. Specific-over-generic type hierarchy & honest NO_EXACT_MATCH
-    const jPrincess = await postChat('http-adv-56a', 'tìm váy công chúa cho bé gái 6 tuổi');
+    // 56. Age-based hard-to-guess sizing -> ask height & weight then SILENT_HANDOFF, plus specific-over-generic & NO_EXACT_MATCH
+    const jAgeAsk = await postChat('http-adv-56a', 'tìm váy công chúa cho bé gái 6 tuổi');
+    assert.equal(jAgeAsk.debug.queryMode, 'SMART_INTAKE_ASK');
+    assert.ok(jAgeAsk.replyText.includes('chiều cao') && jAgeAsk.replyText.includes('cân nặng'), `Age query should ask height & weight: ${jAgeAsk.replyText}`);
+    const jAgeHandoff = await postChat('http-adv-56a', 'bé cao 1m15 nặng 20kg');
+    assert.equal(jAgeHandoff.status, 'silent_handoff');
+    assert.equal(jAgeHandoff.replyText, '');
+    assert.ok(Boolean(jAgeHandoff.staffNotice), 'Expected staffNotice after height/weight reply');
+    const jPrincess = await postChat('http-adv-56c', 'tìm váy công chúa cho bé gái');
     assert.equal(jPrincess.debug.queryMode, 'RAG_TOP5');
     assert.ok(!jPrincess.replyText.includes('Cậu Bé'), `Off-topic Cậu Bé leaked into công chúa: ${jPrincess.replyText}`);
     const jNoMatch = await postChat('http-adv-56b', 'áo dài màu tím dưới 40k');
     assert.equal(jNoMatch.debug.queryMode, 'NO_EXACT_MATCH');
     assert.ok(!jNoMatch.replyText.includes('rất nhiều mẫu'), `Misleading "rất nhiều mẫu" on 0-match: ${jNoMatch.replyText}`);
-    console.log('[PASS] 56. Specific-over-generic hierarchy & honest NO_EXACT_MATCH');
+    console.log('[PASS] 56. Age 2-turn handoff, specific-over-generic hierarchy & honest NO_EXACT_MATCH');
 
     // 57. shortName() & makeShortName() never return "Mẫu Sand Outfit" on "OUTFIT PHỐI SẴN - (...)" items
     const jVest57 = await postChat('http-adv-57a', 'có vest nam màu đen không');
@@ -973,6 +987,95 @@ try {
       assert.ok(guideMd.includes(sec), `Missing section in HUONG_DAN_THIET_LAP_DA_KENH.md: ${sec}`);
     }
     console.log('[PASS] 67. 16 Sapo Color Tags in UI & complete 6-platform setup guide .md');
+
+    // 68. Included-accessory questions -> SILENT_HANDOFF & HAM0803 main garment price (250k vs inner tee 50k)
+    await postChat('http-acc-inc-68', 'áo dài xanh ngọc');
+    const jIncAcc = await postChat('http-acc-inc-68', 'Dạ bộ số 3 có đi kèm túi như hình không shop');
+    assert.equal(jIncAcc.status, 'silent_handoff');
+    assert.equal(jIncAcc.debug.fastPathType, 'ACCESSORY_INCLUDED_HANDOFF');
+    assert.equal(jIncAcc.replyText, '');
+    assert.ok(Boolean(jIncAcc.staffNotice), 'Expected staffNotice for included-accessory handoff');
+
+    const jHam0803 = await postChat('http-ham-68', 'https://sandoutfit.com/products/outfit-phoi-san-297');
+    assert.equal(jHam0803.status, 'replied');
+    assert.ok(jHam0803.replyText.includes('250k (set 700k)'), `Expected 250k (set 700k) for HAM0803, got: ${jHam0803.replyText}`);
+    assert.ok(!jHam0803.replyText.includes('giá thuê 50k'), `Inner tee 50k leaked as main price: ${jHam0803.replyText}`);
+    console.log('[PASS] 68. Included-accessory SILENT_HANDOFF & HAM0803 main price 250k (set 700k)');
+
+    // 69. Multi-intent batch splitter: merge fragments vs answer 2 distinct questions vs reply+handoff
+    const mergedFrag = splitOrMergeBatchMessages([{ text: 'có bà ba không' }, { text: 'màu đỏ dưới 150k' }]);
+    assert.equal(mergedFrag.length, 1);
+    assert.ok(mergedFrag[0].text.includes('màu đỏ dưới 150k'));
+
+    const rBatch2Q = await fetch(`${BASE_URL}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        threadId: 'http-batch-69a',
+        engine: 'mock',
+        messages: ['có bà ba đỏ không', 'địa chỉ shop ở đâu']
+      })
+    });
+    assert.equal(rBatch2Q.status, 200);
+    const jBatch2Q = await rBatch2Q.json();
+    assert.equal(jBatch2Q.batchCount, 2);
+    assert.equal(jBatch2Q.results[0].status, 'replied');
+    assert.equal(jBatch2Q.results[1].status, 'replied');
+    assert.ok(jBatch2Q.results[1].replyText.toLowerCase().includes('195/9 nguyễn văn thương'), `Expected policy reply on 2nd question, got: ${jBatch2Q.results[1].replyText}`);
+
+    const rBatchMix = await fetch(`${BASE_URL}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        threadId: 'http-batch-69b',
+        engine: 'mock',
+        messages: ['cho e hỏi shop mình có bông cổ vũ màu xanh dương k?', 'e dự kiến thuê 3 đôi này ngày 12/12, 3 đôi size 37']
+      })
+    });
+    const jBatchMix = await rBatchMix.json();
+    assert.equal(jBatchMix.batchCount, 2);
+    assert.equal(jBatchMix.results[0].status, 'replied');
+    assert.equal(jBatchMix.results[1].status, 'silent_handoff');
+    assert.ok(Boolean(jBatchMix.results[1].staffNotice), 'Expected staffNotice on 2nd booking message');
+    console.log('[PASS] 69. Multi-intent batch splitter (fragment merge, 2 distinct questions, reply+handoff)');
+
+    // 70. Per-thread Debounce Queue & In-Flight Lock (no dropped messages when typing while bot runs)
+    const processedBatches = [];
+    const q = createThreadBatchQueue({
+      debounceMs: 60,
+      drainDelayMs: 30,
+      onProcessBatch: async (tid, batch) => {
+        processedBatches.push({ tid, texts: batch.map(x => x.text) });
+        if (processedBatches.length === 1) {
+          // Simulate message arriving while bot is still processing batch 1
+          await new Promise(r => setTimeout(r, 40));
+          q.enqueue(tid, { text: 'địa chỉ shop ở đâu' });
+        }
+      }
+    });
+    q.enqueue('t-q70', { text: 'có bà ba đỏ không' });
+    q.enqueue('t-q70', { text: 'dưới 150k' });
+    await q.waitForIdle('t-q70', 3000);
+    assert.equal(processedBatches.length, 2);
+    assert.deepEqual(processedBatches[0].texts, ['có bà ba đỏ không', 'dưới 150k']);
+    assert.deepEqual(processedBatches[1].texts, ['địa chỉ shop ở đâu']);
+
+    const rEnq = await fetch(`${BASE_URL}/api/chat/enqueue`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threadId: 'http-enq-70', text: 'địa chỉ shop ở đâu', engine: 'mock', debounceMs: 5000 })
+    });
+    assert.equal(rEnq.status, 202);
+    const rFlush = await fetch(`${BASE_URL}/api/chat/flush`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threadId: 'http-enq-70' })
+    });
+    assert.equal(rFlush.status, 200);
+    const jFlush = await rFlush.json();
+    assert.equal(jFlush.results.length, 1);
+    assert.equal(jFlush.results[0].status, 'replied');
+    console.log('[PASS] 70. Per-thread Debounce Queue, In-Flight Lock & /api/chat/enqueue + /flush');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

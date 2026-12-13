@@ -114,20 +114,33 @@ where h.status in ('open', 'in_progress')
 order by h.created_at desc;
 
 create or replace view public.v_sand_daily_metrics as
+with msg_days as (
+  select
+    date_trunc('day', m.created_at)::date as day,
+    count(*) filter (where m.role = 'user') as customer_messages,
+    count(*) filter (where m.role = 'model') as bot_replies,
+    count(*) filter (where m.role = 'model' and (m.meta ->> 'fastPathType') is not null) as fast_path_replies,
+    count(distinct m.thread_id) as unique_customers
+  from public.sand_messages m
+  group by 1
+),
+handoff_days as (
+  select
+    date_trunc('day', h.created_at)::date as day,
+    count(*) as handoffs_count
+  from public.sand_handoffs h
+  group by 1
+)
 select
-  date_trunc('day', m.created_at)::date as day,
-  count(*) filter (where m.role = 'user') as customer_messages,
-  count(*) filter (where m.role = 'model') as bot_replies,
-  count(*) filter (where m.role = 'model' and (m.meta ->> 'fastPathType') is not null) as fast_path_replies,
-  count(distinct m.thread_id) as unique_customers,
-  coalesce((
-    select count(*)
-    from public.sand_handoffs h
-    where date_trunc('day', h.created_at)::date = date_trunc('day', m.created_at)::date
-  ), 0) as handoffs_count
-from public.sand_messages m
-group by 1
-order by 1 desc;
+  md.day,
+  md.customer_messages,
+  md.bot_replies,
+  md.fast_path_replies,
+  md.unique_customers,
+  coalesce(hd.handoffs_count, 0) as handoffs_count
+from msg_days md
+left join handoff_days hd on hd.day = md.day
+order by md.day desc;
 
 -- 8. Hàm dọn tin nhắn quá cũ (giúp tiết kiệm dung lượng gói Free Supabase)
 create or replace function public.cleanup_old_sand_messages(keep_days integer default 90)

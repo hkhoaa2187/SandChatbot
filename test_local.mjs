@@ -32,8 +32,10 @@ import {
   shortPrice as makeShortPrice,
   toFullImageUrl,
   toFullProductUrl,
-  stripDiacriticsForSearch
+  stripDiacriticsForSearch,
+  splitOrMergeBatchMessages
 } from './core_engine.mjs';
+import { createThreadBatchQueue, createQuoteContextMap } from './batch_queue.mjs';
 import { CONNECTORS, PLATFORM_LIST, getConnector, getChannelPolicy } from './connectors/index.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -67,7 +69,8 @@ const VISUAL_URL = String(process.env.VISUAL_SEARCH_URL || 'http://127.0.0.1:345
 const VISUAL_INDEX_PATH = path.join(__dirname, 'sandoutfit_visual_embeddings.npz');
 const VISUAL_SCRIPT_PATH = path.join(__dirname, 'visual_search.py');
 const STATE_FILE = path.join(__dirname, 'bot_state_local_test.json');
-const HTML_PATH = path.join(__dirname, 'sand_omniai.html');
+const ZALO_SIM_PATH = path.join(__dirname, 'zalo_simulator.html');
+const OMNIAI_PATH = path.join(__dirname, 'sand_omniai.html');
 const SKILL_PATH = path.join(__dirname, 'skill.md');
 const COMPANY_PATH = path.join(__dirname, 'data_company.md');
 const RAG_INDEX_PATH = path.join(__dirname, 'sandoutfit_rag_index.json');
@@ -492,6 +495,48 @@ async function queryVisualSearch(imageBase64, topK = 8) {
   }
 }
 
+const quoteCtxMap = createQuoteContextMap(500);
+const sseClients = new Map();
+
+function pushSseEvent(threadId, eventName, data) {
+  const tid = String(threadId || '').trim();
+  const clients = sseClients.get(tid);
+  if (!clients || clients.size === 0) return;
+  const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of clients) {
+    try { res.write(payload); } catch {}
+  }
+}
+
+async function handleBatchTurns(threadId, batchItems) {
+  const normalized = (Array.isArray(batchItems) ? batchItems : []).map((it) => {
+    const quoteHit = it?.replyToMessageId ? quoteCtxMap.lookup(it.replyToMessageId) : null;
+    return {
+      ...it,
+      threadId: String(it.threadId || threadId || 'khach-test-1').trim(),
+      quoteProduct: it.quoteProduct || quoteHit || null
+    };
+  });
+  const tasks = splitOrMergeBatchMessages(normalized);
+  const results = [];
+  for (const task of tasks) {
+    const res = await handleTurn(task);
+    results.push(res);
+    if (res?.outboundMessageId && Array.isArray(res.debug?.top5Summary) && res.topProducts?.[0]) {
+      quoteCtxMap.remember(res.outboundMessageId, res.topProducts[0]);
+    }
+    pushSseEvent(threadId, 'turn_result', res);
+  }
+  pushSseEvent(threadId, 'batch_done', { threadId, count: results.length });
+  return results;
+}
+
+const chatBatchQueue = createThreadBatchQueue({
+  debounceMs: Number(process.env.SAND_DEBOUNCE_MS || 4500),
+  drainDelayMs: 600,
+  onProcessBatch: handleBatchTurns
+});
+
 async function handleTurn(payload) {
   const artifacts = loadKnowledgeCatalog();
   const channel = String(payload.channel || 'zalo_oa').trim().toLowerCase();
@@ -620,6 +665,7 @@ async function handleTurn(payload) {
       savedMemory,
       senderName,
       hasUserImage: Boolean(imageBase64),
+      quoteProduct: payload.quoteProduct || (payload.replyToMessageId ? quoteCtxMap.lookup(payload.replyToMessageId) : null) || null,
       skillMd: artifacts.skillMd,
       dataCompanyMd: artifacts.dataCompanyMd,
       productsList: artifacts.productsList,
@@ -990,8 +1036,9 @@ const server = http.createServer(async (req, res) => {
   const reqSupabase = getRequestSupabaseCfg(req);
 
   if (req.method === 'GET' && (pathname === '/' || pathname === '/zalo_simulator.html' || pathname === '/sand_omniai.html')) {
+    const targetHtml = pathname === '/sand_omniai.html' ? OMNIAI_PATH : ZALO_SIM_PATH;
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(fs.readFileSync(HTML_PATH, 'utf8'));
+    res.end(fs.readFileSync(targetHtml, 'utf8'));
     return;
   }
   if (req.method === 'GET' && pathname === '/api/info') {
@@ -1182,7 +1229,7 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, ver.status || 401, { ok: false, error: ver.reason });
         return;
       }
-      // Zalo OA requires HTTP 200 OK within <2s: acknowledge immediately then run turn asynchronously.
+      // Zalo OA requires HTTP 200 OK within <2s: acknowledge immediately then debounce/queue by threadId.
       const normalizedEvent = CONNECTORS.zalo_oa.parseIncoming(body);
       sendJson(res, 200, {
         ok: true,
@@ -1192,9 +1239,17 @@ const server = http.createServer(async (req, res) => {
         threadId: normalizedEvent.threadId,
         isSelf: normalizedEvent.isSelf
       });
-      handleTurn({ ...normalizedEvent, channel: 'zalo_oa', pageLabel: 'Zalo OA Webhook' }).catch((err) => {
-        console.error('[ZaloOA Async Error]', err?.message || err);
-      });
+      if (normalizedEvent.isSelf) {
+        handleTurn({ ...normalizedEvent, channel: 'zalo_oa', pageLabel: 'Zalo OA Webhook' }).catch((err) => {
+          console.error('[ZaloOA Async Error]', err?.message || err);
+        });
+      } else {
+        chatBatchQueue.enqueue(normalizedEvent.threadId, {
+          ...normalizedEvent,
+          channel: 'zalo_oa',
+          pageLabel: 'Zalo OA Webhook'
+        });
+      }
     } catch (err) {
       sendJson(res, 400, { ok: false, error: err.message });
     }
@@ -1471,12 +1526,72 @@ const server = http.createServer(async (req, res) => {
     });
     return;
   }
+  if (req.method === 'GET' && pathname === '/api/chat/stream') {
+    const tid = String(reqUrl.searchParams.get('threadId') || '').trim();
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      'Connection': 'keep-alive'
+    });
+    res.write('event: connected\ndata: {"ok":true}\n\n');
+    const set = sseClients.get(tid) || new Set();
+    set.add(res);
+    sseClients.set(tid, set);
+    const hb = setInterval(() => { try { res.write(': ping\n\n'); } catch {} }, 20000);
+    req.on('close', () => {
+      clearInterval(hb);
+      set.delete(res);
+      if (set.size === 0) sseClients.delete(tid);
+    });
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/chat/enqueue') {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', async () => {
+      try {
+        const payload = JSON.parse(body || '{}');
+        const tid = String(payload.threadId || 'khach-test-1').trim();
+        const qInfo = chatBatchQueue.enqueue(tid, payload, {
+          debounceMs: payload.debounceMs !== undefined ? Number(payload.debounceMs) : undefined
+        });
+        pushSseEvent(tid, 'batch_queued', qInfo);
+        sendJson(res, 202, { ok: true, ...qInfo });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
+      }
+    });
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/chat/flush') {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', async () => {
+      try {
+        const payload = JSON.parse(body || '{}');
+        const tid = String(payload.threadId || 'khach-test-1').trim();
+        const results = await chatBatchQueue.flushNow(tid);
+        sendJson(res, 200, { ok: true, threadId: tid, results: results || [] });
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: err.message });
+      }
+    });
+    return;
+  }
   if (req.method === 'POST' && pathname === '/api/chat') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', async () => {
       try {
         const payload = JSON.parse(body || '{}');
+        if (Array.isArray(payload.messages) && payload.messages.length > 0) {
+          const tid = String(payload.threadId || 'khach-test-1').trim();
+          const batchItems = payload.messages.map((m) => (typeof m === 'string' ? { ...payload, text: m } : { ...payload, ...m }));
+          const results = await handleBatchTurns(tid, batchItems);
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: true, threadId: tid, batchCount: results.length, results }));
+          return;
+        }
         const result = await handleTurn(payload);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(result));

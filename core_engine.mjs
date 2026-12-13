@@ -2254,6 +2254,39 @@ const __prefilterOut = items.map(item => {
   else if (hasSpecificSignal && (detectedTypes.length > 0 || detectedColors.length > 0 || detectedMaterials.length > 0 || hasPriceFilter)) queryMode = 'NO_EXACT_MATCH';
   else if (matchedCollections.length > 0) queryMode = 'GENERAL_CATEGORY';
 
+  // Broad bare "váy"/"đầm" without subtype/color/budget: ask clarifying style instead of mislinking to "Áo Tứ Thân / Váy Yếm"
+  const isBareBroadDressQuery =
+    queryMode === 'GENERAL_CATEGORY' &&
+    concreteTypes.length === 0 &&
+    baseRequiredTypes.length > 0 &&
+    baseRequiredTypes.every(t => t === 'váy' || t === 'đầm') &&
+    !hasSpecificSignal &&
+    extraKws.length === 0;
+  if (isBareBroadDressQuery) {
+    const clarifyOut = JSON.stringify({
+      message: 'dạ bên em có nhiều dòng váy/đầm khác nhau (đầm dạ hội, váy múa hiện đại, váy công chúa, váy maxi, váy yếm...) ạ. Bạn đang tìm kiểu váy nào, màu sắc hay tầm giá bao nhiêu để em lọc đúng mẫu gửi bạn chọn nha',
+      image_urls: []
+    });
+    return {
+      json: {
+        ...restJson,
+        fastPathReply: true,
+        fastPathType: 'CLARIFY_BROAD_GARMENT',
+        fastPathOutput: clarifyOut,
+        output: clarifyOut,
+        queryMode: 'GENERAL_CATEGORY',
+        hasMore: false,
+        priceRange: '',
+        matchedCollections: [],
+        matchedCollectionsJson: '[]',
+        detectedKeywords: { skus: [], types: detectedTypes, colors: [], materials: [], genders: [], priceFilter, extra: [] },
+        matchedCount: 0,
+        topProducts: [],
+        top5Products: []
+      }
+    };
+  }
+
   const parentCollectionUrl = matchedCollections[0]?.url || '';
   const searchTerms = [...detectedTypes, ...detectedMaterials, ...detectedColors].join(' ').trim();
   const searchUrl = searchTerms ? 'https://sandoutfit.com/search?type=product&q=' + encodeURIComponent(searchTerms) : '';
@@ -2352,11 +2385,17 @@ export function splitOrMergeBatchMessages(items = []) {
     return new RegExp(`(?:^|\\s|[,.;:!?/()])${esc}(?:$|\\s|[,.;:!?/()])`, 'i').test(hay);
   };
 
+  const GENERIC_BATCH_TYPES = new Set(['vay', 'dam', 'ao', 'do', 'outfit', 'mua', 'bieu dien', 'van nghe', 'phu kien', 'dao cu']);
+  const findBatchTypes = (txt) => {
+    const n = normBatchText(txt);
+    return BATCH_TYPE_HINTS.filter(t => hasPhraseWord(n, normBatchText(t))).map(t => normBatchText(t));
+  };
+
   const hasIndependentIntent = (txt) => {
     const n = normBatchText(txt);
     if (!n) return false;
     const hasPolicy = /(?:dia\s+chi|o\s+dau|gio\s+mo\s+cua|may\s+gio|dong\s+cua|quy\s+dinh|dat\s+coc|the\s+chan|giat\s+ui|lam\s+rach|hoa\s+don|vat|hotline|sdt|ship\s+tinh|phi\s+ship)/i.test(n);
-    const hasType = BATCH_TYPE_HINTS.some(t => hasPhraseWord(n, normBatchText(t)));
+    const hasType = findBatchTypes(txt).length > 0;
     const hasBookingHandoff = /(?:\b\d+\s*(?:bo|cai|doi|chiec|set)\b.*(?:ngay\s*\d|mung\s*\d|\d{1,2}\/\d{1,2}|size\s+[a-z0-9]+))|(?:(?:ngay\s*\d|mung\s*\d|\d{1,2}\/\d{1,2}).*\b\d+\s*(?:bo|cai|doi|chiec|set)\b)/i.test(n);
     return hasPolicy || hasType || hasBookingHandoff;
   };
@@ -2370,6 +2409,27 @@ export function splitOrMergeBatchMessages(items = []) {
     return words.length <= 4 && !hasIndependentIntent(txt);
   };
 
+  const isContinuationToPrev = (prevText, curText) => {
+    const pNorm = normBatchText(prevText);
+    const cNorm = normBatchText(curText);
+    if (!pNorm || !cNorm) return true;
+    // 1. Previous message has NO independent intent (greeting/lead-in like "alo shop oi", "ben minh co", "cho minh xem mau", "shop co do")
+    if (!hasIndependentIntent(prevText)) return true;
+    // 2. Previous message ends with an unfinished Vietnamese connector ("cai ma", "loai ma", "kieu", "nhung ma", "ma", "cho", "cua")
+    if (/(?:^|\s)(?:cai\s+ma|loai\s+ma|kieu\s+ma|mau\s+ma|nhung\s+ma|la\s+cai|cua\s+shop|ma|loai|kieu|mau|voi|cho)$/i.test(pNorm)) {
+      return true;
+    }
+    // 3. Previous message only mentions a generic garment word ("vay", "dam", "ao", "do") and current message is a short refinement (<=3 words) without its own question starter
+    const prevTypes = findBatchTypes(prevText);
+    const prevOnlyGeneric = prevTypes.length > 0 && prevTypes.every(t => GENERIC_BATCH_TYPES.has(t));
+    const curWords = cNorm.split(/\s+/).filter(Boolean);
+    const curHasNewQuestionStarter = /^(?:shop\s+co|ben\s+(?:minh|em|shop)\s+co|voi\s+lai|con\s+co|them\s+nua|ngoai\s+ra|cho\s+(?:minh|em)\s+(?:hoi|dat|thue))/i.test(cNorm);
+    if (prevOnlyGeneric && curWords.length <= 3 && !curHasNewQuestionStarter) {
+      return true;
+    }
+    return false;
+  };
+
   const merged = [];
   for (const raw of list) {
     const cur = { ...raw, text: String(raw.text || raw.message || '').trim() };
@@ -2379,14 +2439,16 @@ export function splitOrMergeBatchMessages(items = []) {
     }
     const prev = merged[merged.length - 1];
     const hasSeparateMediaOrQuote = Boolean(cur.imageBase64 || cur.quoteProduct || cur.replyToMessageId);
-    const prevHasType = BATCH_TYPE_HINTS.some(t => hasPhraseWord(normBatchText(prev.text), normBatchText(t)));
+    const prevHasType = findBatchTypes(prev.text).length > 0;
     const curIsBooking = /(?:\b\d+\s*(?:bo|cai|doi|chiec|set)\b.*(?:ngay\s*\d|mung\s*\d|\d{1,2}\/\d{1,2}|size\s+[a-z0-9]+))|(?:(?:ngay\s*\d|mung\s*\d|\d{1,2}\/\d{1,2}).*\b\d+\s*(?:bo|cai|doi|chiec|set)\b)/i.test(normBatchText(cur.text));
 
-    // If previous message was a product search and current message is an independent booking/handoff or another product/policy question, keep separate!
-    if (hasSeparateMediaOrQuote || (prevHasType && curIsBooking) || (hasIndependentIntent(cur.text) && !isPureFragment(cur.text))) {
+    // Keep separate for media/quote or product + separate booking/handoff
+    if (hasSeparateMediaOrQuote || (prevHasType && curIsBooking)) {
       merged.push(cur);
-    } else if (isPureFragment(cur.text)) {
+    } else if (isPureFragment(cur.text) || isContinuationToPrev(prev.text, cur.text)) {
       prev.text = [prev.text, cur.text].filter(Boolean).join('\n');
+    } else if (hasIndependentIntent(cur.text)) {
+      merged.push(cur);
     } else {
       merged.push(cur);
     }

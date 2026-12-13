@@ -507,6 +507,10 @@
               <button type="button" id="modeCustBtn" class="active cust" onclick="setComposerMode('customer')">👤 Khách hàng nhắn</button>
               <button type="button" id="modeStaffBtn" onclick="setComposerMode('staff')">🧑‍💼 Nhân viên gõ tay (Mute 12h)</button>
             </div>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:#334155;font-weight:600;cursor:pointer;" title="Gom nhiều tin khách gửi liên tiếp trong 4.5 giây trước khi bot trả lời (giống Zalo thật)">
+              <input type="checkbox" id="debounceModeToggle" />
+              <span>⏱️ Gom tin 4.5s</span>
+            </label>
             <div class="quick-chips">
               <button class="q-chip" onclick="quickAsk('shop có tứ thân không ạ')">Tứ thân?</button>
               <button class="q-chip" onclick="quickAsk('có bà ba đỏ không')">Bà ba đỏ</button>
@@ -1492,50 +1496,89 @@
       }
     }
 
+    const threadStreams = new Map();
+    function ensureThreadStream(threadId) {
+      if (threadStreams.has(threadId)) return;
+      const es = new EventSource('/api/chat/stream?threadId=' + encodeURIComponent(threadId));
+      es.addEventListener('turn_result', (ev) => {
+        try {
+          const data = JSON.parse(ev.data || '{}');
+          const sess = sessions.find((x) => x.id === threadId);
+          if (sess) {
+            applyTurnResult(sess, data, '', false);
+            refreshHandoffs();
+            renderAll();
+          }
+        } catch {}
+      });
+      threadStreams.set(threadId, es);
+    }
+
+    function applyTurnResult(session, data, userText, isSelf) {
+      session.muted = Boolean(data.state?.mutedThreads?.[session.id]);
+      session.lastDebug = { ...(data.debug || {}), outboundMessageId: data.outboundMessageId || null, outboundPayload: data.outboundPayload || null };
+      if (!isSelf) autoApplySmartTags(session, userText || '', data);
+
+      if (data.status === 'replied') {
+        session.lastBotText = data.replyText;
+        session.messages.push({
+          role: 'bot',
+          text: data.replyText,
+          images: data.imageUrls || [],
+          shopeeLinksStripped: Boolean(data.outboundPayload?.externalLinksStripped || (session.channel === 'shopee')),
+          time: nowStr()
+        });
+      } else if (data.status === 'silent_handoff') {
+        session.messages.push({ role: 'sys', text: '🔇 Bot IM LẶNG hoàn toàn với khách (SILENT_HANDOFF) & đã chuyển sang Nhóm NV.', time: nowStr() });
+        if (data.staffNotice?.staffMessage) {
+          staffMessages.push({ role: 'bot', isHandoff: true, text: data.staffNotice.staffMessage, reopenThreadId: session.id, time: nowStr() });
+          if (activeId !== STAFF_ID) staffUnread += 1;
+        }
+      } else {
+        session.messages.push({ role: 'sys', text: `🛡️ Bộ lọc chặn (${data.status}): ${data.debug?.gate || ''}`, time: nowStr() });
+      }
+    }
+
     async function dispatchTurn(session, extra) {
+      const useDebounce = Boolean(document.getElementById('debounceModeToggle')?.checked) && !extra?.isSelf;
+      const bodyObj = {
+        channel: session.channel || 'zalo_oa',
+        pageLabel: session.pageLabel || '',
+        threadId: session.id,
+        senderName: session.name,
+        staffThreadId: 'STAFF_GROUP_LOCAL',
+        engine: settings.engine,
+        apiKey: settings.engine === 'gemini' ? settings.apiKey : '',
+        model: settings.model,
+        supabaseUrl: settings.supabaseUrl || '',
+        supabaseKey: settings.supabaseKey || '',
+        ...extra
+      };
+      if (useDebounce) {
+        try {
+          ensureThreadStream(session.id);
+          await fetch('/api/chat/enqueue', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(bodyObj)
+          });
+        } catch (err) {
+          session.messages.push({ role: 'sys', text: 'Lỗi hàng đợi gom tin: ' + err.message, time: nowStr() });
+          renderAll();
+        }
+        return;
+      }
+
       isSending = true;
       document.getElementById('sendBtn').disabled = true;
       try {
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            channel: session.channel || 'zalo_oa',
-            pageLabel: session.pageLabel || '',
-            threadId: session.id,
-            senderName: session.name,
-            staffThreadId: 'STAFF_GROUP_LOCAL',
-            engine: settings.engine,
-            apiKey: settings.engine === 'gemini' ? settings.apiKey : '',
-            model: settings.model,
-            supabaseUrl: settings.supabaseUrl || '',
-            supabaseKey: settings.supabaseKey || '',
-            ...extra
-          })
+          body: JSON.stringify(bodyObj)
         });
         const data = await res.json();
-        session.muted = Boolean(data.state?.mutedThreads?.[session.id]);
-        session.lastDebug = { ...(data.debug || {}), outboundPayload: data.outboundPayload || null };
-        if (!extra?.isSelf) autoApplySmartTags(session, extra?.text || '', data);
-
-        if (data.status === 'replied') {
-          session.lastBotText = data.replyText;
-          session.messages.push({
-            role: 'bot',
-            text: data.replyText,
-            images: data.imageUrls || [],
-            shopeeLinksStripped: Boolean(data.outboundPayload?.externalLinksStripped || (session.channel === 'shopee')),
-            time: nowStr()
-          });
-        } else if (data.status === 'silent_handoff') {
-          session.messages.push({ role: 'sys', text: '🔇 Bot IM LẶNG hoàn toàn với khách (SILENT_HANDOFF) & đã chuyển sang Nhóm NV.', time: nowStr() });
-          if (data.staffNotice?.staffMessage) {
-            staffMessages.push({ role: 'bot', isHandoff: true, text: data.staffNotice.staffMessage, reopenThreadId: session.id, time: nowStr() });
-            if (activeId !== STAFF_ID) staffUnread += 1;
-          }
-        } else {
-          session.messages.push({ role: 'sys', text: `🛡️ Bộ lọc chặn (${data.status}): ${data.debug?.gate || ''}`, time: nowStr() });
-        }
+        applyTurnResult(session, data, extra?.text || '', Boolean(extra?.isSelf));
       } catch (err) {
         session.messages.push({ role: 'sys', text: 'Lỗi simulator: ' + err.message, time: nowStr() });
       } finally {

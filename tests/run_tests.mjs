@@ -1089,6 +1089,53 @@ try {
     assert.equal(jStockSizes.status, 'silent_handoff');
     assert.equal(jStockSizes.replyText, '');
     console.log('[PASS] 71. Qty + size/measurements & stock size availability -> SILENT_HANDOFF');
+
+    // 72. Continuation burst merging ("còn váy ko" + "cái mà" + "dạ hội" + "á", lead-ins & greetings -> single turn)
+    const contCases = [
+      ['còn váy ko', 'cái mà', 'dạ hội', 'á'],
+      ['cho em hỏi váy', 'công chúa', 'cho bé'],
+      ['shop có đồ', 'hán phục', 'không ạ'],
+      ['bên mình có', 'áo dài', 'đỏ không'],
+      ['cho mình xem mẫu', 'bà ba', 'dưới 100k'],
+      ['alo shop ơi', 'có tứ thân không ạ']
+    ];
+    for (const seq of contCases) {
+      const merged = splitOrMergeBatchMessages(seq.map((text) => ({ text })));
+      assert.equal(merged.length, 1, `Expected 1 merged turn for ${JSON.stringify(seq)}, got ${merged.length}`);
+    }
+    const rBurst72 = await fetch(`${BASE_URL}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ threadId: 'http-burst-72', messages: ['còn váy ko', 'cái mà', 'dạ hội', 'á'], engine: 'mock' })
+    });
+    const jBurst72 = await rBurst72.json();
+    assert.equal(jBurst72.batchCount, 1);
+    assert.ok(jBurst72.results[0].replyText.includes('dam-da-hoi-thiet-ke'), `Expected Đầm Dạ Hội link, got: ${jBurst72.results[0].replyText}`);
+    console.log('[PASS] 72. Continuation bursts & greetings merge cleanly into 1 Đầm Dạ Hội turn');
+
+    // 73. Broad bare "còn váy ko" / "shop có váy không" clarifies style instead of mislinking to Áo Tứ Thân / Váy Yếm
+    const jBareVay = await postChat('http-vay-73', 'còn váy ko');
+    assert.equal(jBareVay.status, 'replied');
+    assert.equal(jBareVay.debug.fastPathType, 'CLARIFY_BROAD_GARMENT');
+    assert.equal(jBareVay.replyText.includes('ao-tu-than-vay-yem'), false);
+    console.log('[PASS] 73. Broad bare "còn váy ko" asks clarifying style (no Áo Tứ Thân mislink)');
+
+    // 74. Quote Reply Context (outboundMessageId + topProducts returned & replyToMessageId resolved)
+    const jQuoteSrc = await postChat('http-quote-74', 'có bà ba đỏ không');
+    assert.ok(jQuoteSrc.outboundMessageId, 'Missing outboundMessageId in handleTurn response');
+    assert.ok(Array.isArray(jQuoteSrc.topProducts) && jQuoteSrc.topProducts.length > 0, 'Missing topProducts in handleTurn response');
+    console.log('[PASS] 74. handleTurn returns outboundMessageId & topProducts for Quote Reply Context');
+
+    // 75. Malformed JSON returns HTTP 400 (never 500) + Sand OmniAI debounce UI + redacted old audit log
+    for (const ep of ['/api/chat', '/api/chat/enqueue', '/api/chat/flush', '/api/channels/simulate']) {
+      const rBad = await fetch(`${BASE_URL}${ep}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{bad json' });
+      assert.equal(rBad.status, 400, `Expected HTTP 400 on ${ep}, got ${rBad.status}`);
+    }
+    const omniHtml75 = fs.readFileSync(path.join(WORKSPACE, 'sand_omniai.html'), 'utf8');
+    assert.ok(omniHtml75.includes('debounceModeToggle') && omniHtml75.includes('/api/chat/enqueue'));
+    const auditMd75 = fs.readFileSync(path.join(WORKSPACE, 'data_raw', 'AUDIT_TIEN_DO.md'), 'utf8');
+    assert.equal(auditMd75.includes('5579902742450904541'), false, 'Old test threadId should be redacted');
+    console.log('[PASS] 75. HTTP 400 on malformed JSON, Sand OmniAI debounce UI & redacted audit log');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

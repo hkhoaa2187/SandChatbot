@@ -934,8 +934,23 @@ async function handleTurn(payload) {
       ]
     : [];
 
+  const outboundMessageId = `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const topProducts = (preJson.top5Products || preJson.topProducts || []).slice(0, 4).map((p) => ({
+    sku: p.sku || '',
+    n: p.n || '',
+    sn: p.sn || makeShortName(p.n),
+    gp: p.gp || makeShortPrice(p),
+    full_url: p.full_url || toFullProductUrl(p.u),
+    full_img: p.full_img || ''
+  }));
+  if (topProducts.length > 0) {
+    quoteCtxMap.remember(outboundMessageId, topProducts[0]);
+  }
+
   return {
     status: 'replied',
+    outboundMessageId,
+    topProducts,
     channel,
     pageLabel,
     replyText: reply.replyText,
@@ -1169,7 +1184,8 @@ const server = http.createServer(async (req, res) => {
         outboundPayload: turnResult.outboundPayload || null
       });
     } catch (err) {
-      sendJson(res, 500, { ok: false, error: err.message });
+      const status = err instanceof SyntaxError || err.message === 'Payload too large' ? 400 : 500;
+      sendJson(res, status, { ok: false, error: err.message });
     }
     return;
   }
@@ -1546,60 +1562,50 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (req.method === 'POST' && pathname === '/api/chat/enqueue') {
-    let body = '';
-    req.on('data', (chunk) => { body += chunk; });
-    req.on('end', async () => {
-      try {
-        const payload = JSON.parse(body || '{}');
-        const tid = String(payload.threadId || 'khach-test-1').trim();
-        const qInfo = chatBatchQueue.enqueue(tid, payload, {
-          debounceMs: payload.debounceMs !== undefined ? Number(payload.debounceMs) : undefined
-        });
-        pushSseEvent(tid, 'batch_queued', qInfo);
-        sendJson(res, 202, { ok: true, ...qInfo });
-      } catch (err) {
-        sendJson(res, 400, { ok: false, error: err.message });
-      }
-    });
+    try {
+      const body = await readRawBody(req);
+      const payload = JSON.parse(body || '{}');
+      const tid = String(payload.threadId || 'khach-test-1').trim();
+      const qInfo = chatBatchQueue.enqueue(tid, payload, {
+        debounceMs: payload.debounceMs !== undefined ? Number(payload.debounceMs) : undefined
+      });
+      pushSseEvent(tid, 'batch_queued', qInfo);
+      sendJson(res, 202, { ok: true, ...qInfo });
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err.message });
+    }
     return;
   }
   if (req.method === 'POST' && pathname === '/api/chat/flush') {
-    let body = '';
-    req.on('data', (chunk) => { body += chunk; });
-    req.on('end', async () => {
-      try {
-        const payload = JSON.parse(body || '{}');
-        const tid = String(payload.threadId || 'khach-test-1').trim();
-        const results = await chatBatchQueue.flushNow(tid);
-        sendJson(res, 200, { ok: true, threadId: tid, results: results || [] });
-      } catch (err) {
-        sendJson(res, 500, { ok: false, error: err.message });
-      }
-    });
+    try {
+      const body = await readRawBody(req);
+      const payload = JSON.parse(body || '{}');
+      const tid = String(payload.threadId || 'khach-test-1').trim();
+      const results = await chatBatchQueue.flushNow(tid);
+      sendJson(res, 200, { ok: true, threadId: tid, results: results || [] });
+    } catch (err) {
+      const status = err instanceof SyntaxError || err.message === 'Payload too large' ? 400 : 500;
+      sendJson(res, status, { ok: false, error: err.message });
+    }
     return;
   }
   if (req.method === 'POST' && pathname === '/api/chat') {
-    let body = '';
-    req.on('data', (chunk) => { body += chunk; });
-    req.on('end', async () => {
-      try {
-        const payload = JSON.parse(body || '{}');
-        if (Array.isArray(payload.messages) && payload.messages.length > 0) {
-          const tid = String(payload.threadId || 'khach-test-1').trim();
-          const batchItems = payload.messages.map((m) => (typeof m === 'string' ? { ...payload, text: m } : { ...payload, ...m }));
-          const results = await handleBatchTurns(tid, batchItems);
-          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ ok: true, threadId: tid, batchCount: results.length, results }));
-          return;
-        }
-        const result = await handleTurn(payload);
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify(result));
-      } catch (err) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ error: err.message }));
+    try {
+      const body = await readRawBody(req);
+      const payload = JSON.parse(body || '{}');
+      if (Array.isArray(payload.messages) && payload.messages.length > 0) {
+        const tid = String(payload.threadId || 'khach-test-1').trim();
+        const batchItems = payload.messages.map((m) => (typeof m === 'string' ? { ...payload, text: m } : { ...payload, ...m }));
+        const results = await handleBatchTurns(tid, batchItems);
+        sendJson(res, 200, { ok: true, threadId: tid, batchCount: results.length, results });
+        return;
       }
-    });
+      const result = await handleTurn(payload);
+      sendJson(res, 200, result);
+    } catch (err) {
+      const status = err instanceof SyntaxError || err.message === 'Payload too large' ? 400 : 500;
+      sendJson(res, status, { ok: false, error: err.message });
+    }
     return;
   }
   res.writeHead(404);

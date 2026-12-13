@@ -36,7 +36,7 @@ Trong ảnh chụp, khi khách nhắn *"Mua áo bà ba đỏ lụa thì giá c�
 > `[BOT] 🔔 BÀN GIAO NHÂN VIÊN (SILENT HANDOFF)`  
 > `• Khách hàng: Khoa Hoàng`  
 > `• Tin nhắn khách gửi: dạ áo bà ba lụa đỏ bên em có giá thuê từ 60k đến 80k...`  
-> `• Thread ID: 5579902742450904541`
+> `• Thread ID: 557990*** (đã ẩn)`
 
 Nguyên nhân là **chuỗi 3 lỗi xảy ra nối tiếp nhau**:
 
@@ -49,7 +49,7 @@ Nguyên nhân là **chuỗi 3 lỗi xảy ra nối tiếp nhau**:
 2. **Lỗi 2 — Bot tự đọc câu trả lời của chính mình rồi tự kích hoạt `SILENT_HANDOFF`:**
    - Câu trả lời của bot ở lượt trước có cụm `"hỗ trợ may đo từ 10 bộ trở lên ạ"`.
    - Khi câu này đi ngược vào `AI Agent (Sand Outfit)` làm `chatInput`, cả System Prompt ([sandoutfit_zalo_chatbot.json](file:///c:/Users/Admin/Pictures/SandChatbot-main/sandoutfit_zalo_chatbot.json#L145)) lẫn [skill.md](file:///c:/Users/Admin/Pictures/SandChatbot-main/skill.md#L27) đều quy định gặp `"đặt may >=10 bộ"` -> **xuất duy nhất `SILENT_HANDOFF`**.
-   - AI xuất `SILENT_HANDOFF` -> nhánh `Kiểm tra chuyển nhân viên` rẽ vào `Khóa bot vĩnh viễn (Mute)` ([sandoutfit_zalo_chatbot.json](file:///c:/Users/Admin/Pictures/SandChatbot-main/sandoutfit_zalo_chatbot.json#L601)) và ghi `mutedThreads["5579902742450904541"] = true` (trạng thái khóa này vẫn còn lưu nguyên ở dòng `1062–1064` trong file JSON workflow).
+   - AI xuất `SILENT_HANDOFF` -> nhánh `Kiểm tra chuyển nhân viên` rẽ vào `Khóa bot vĩnh viễn (Mute)` ([sandoutfit_zalo_chatbot.json](file:///c:/Users/Admin/Pictures/SandChatbot-main/sandoutfit_zalo_chatbot.json#L601)) và ghi `mutedThreads["557990*** (đã ẩn)"] = true` (trạng thái khóa này vẫn còn lưu nguyên ở dòng `1062–1064` trong file JSON workflow).
 
 3. **Lỗi 3 — Hardcode gửi thông báo bàn giao nhân viên vào thẳng khung chat khách hàng:**
    - Node `Soạn thông báo nhân viên` ([sandoutfit_zalo_chatbot.json](file:///c:/Users/Admin/Pictures/SandChatbot-main/sandoutfit_zalo_chatbot.json#L614)) đang gán thẳng:
@@ -69,7 +69,7 @@ Nguyên nhân là **chuỗi 3 lỗi xảy ra nối tiếp nhau**:
    - [skill.md](file:///c:/Users/Admin/Pictures/SandChatbot-main/skill.md#L10-L17) hướng dẫn AI *"Gọi tool `Tra cứu sản phẩm Haravan`"* và lấy link danh mục (ví dụ `https://sandoutfit.com/collections/tu-than` — trong khi link thật chị chủ đưa là `https://sandoutfit.com/collections/cho-thue-trang-phuc-ao-tu-than-vay-yem`).
    - Thực tế trong [sandoutfit_zalo_chatbot.json](file:///c:/Users/Admin/Pictures/SandChatbot-main/sandoutfit_zalo_chatbot.json#L750-L771), `AI Agent (Sand Outfit)` **không gắn bất kỳ tool nào**, và [sandoutfit_products_clean.json](file:///c:/Users/Admin/Pictures/SandChatbot-main/sandoutfit_products_clean.json) **không chứa link danh mục `/collections/...`**. Hệ quả: khi khách hỏi chung chung, AI buộc phải hoặc gửi link sản phẩm lẻ (sai yêu cầu chị chủ), hoặc tự bịa URL danh mục dẫn tới link 404.
 2. **Hardcode lọc duy nhất 1 `threadId` test:**
-   - Node `Lọc tin nhắn khách` ([sandoutfit_zalo_chatbot.json](file:///c:/Users/Admin/Pictures/SandChatbot-main/sandoutfit_zalo_chatbot.json#L59-L65)) khóa cứng `threadId === "5579902742450904541"`. Nếu quên gỡ khi chạy thật, bot sẽ im lặng với toàn bộ khách hàng khác.
+   - Node `Lọc tin nhắn khách` ([sandoutfit_zalo_chatbot.json](file:///c:/Users/Admin/Pictures/SandChatbot-main/sandoutfit_zalo_chatbot.json#L59-L65)) khóa cứng `threadId === "557990*** (đã ẩn)"`. Nếu quên gỡ khi chạy thật, bot sẽ im lặng với toàn bộ khách hàng khác.
    - Ngoài ra node `Bot đang mở?` ([sandoutfit_zalo_chatbot.json](file:///c:/Users/Admin/Pictures/SandChatbot-main/sandoutfit_zalo_chatbot.json#L560)) đang dư thừa vì `Kiểm tra Mute & Lệnh /bot on` đã loại item bằng `continue` trước khi sang node IF.
 3. **Thiếu cơ chế tự Mute khi nhân viên thật vào rep khách:**
    - Với `selfListen: true`, khi nhân viên thật cầm nick Zalo shop nhắn trả lời khách, workflow hiện không phân biệt được đó là nhân viên thật -> **bot sẽ coi tin nhắn của nhân viên là tin nhắn của khách và nhảy vào trả lời lại nhân viên**.
@@ -172,7 +172,7 @@ flowchart LR
 - [ ] Sửa chuỗi 3 lỗi trong [sandoutfit_zalo_chatbot.json](file:///c:/Users/Admin/Pictures/SandChatbot-main/sandoutfit_zalo_chatbot.json):
   - Tách `staffThreadId` sang biến cấu hình nhóm nhân viên riêng (tuyệt đối không để bằng `customerThreadId`).
   - Xử lý triệt để chống echo + Auto-Mute khi nhân viên thật nhắn (`isSelf === true`).
-  - Gỡ filter cứng `threadId === "5579902742450904541"` (hoặc chuyển thành danh sách whitelist cấu hình được khi test).
+  - Gỡ filter cứng `threadId === "557990*** (đã ẩn)"` (hoặc chuyển thành danh sách whitelist cấu hình được khi test).
   - Sửa node `Gửi ảnh Zalo` cho khớp dữ liệu đầu vào (gửi trực tiếp binary hoặc `imageUrl` đúng định dạng node yêu cầu, bỏ che lỗi âm thầm).
 - [ ] Gắn thêm `Chat Trigger` trong n8n để test offline toàn bộ logic trước khi đụng tới Zalo thật.
 

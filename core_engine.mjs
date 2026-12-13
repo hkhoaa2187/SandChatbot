@@ -1206,7 +1206,12 @@ const __prefilterOut = items.map(item => {
       }
     };
   }
-  const hasForceHandoff = hasExternalNonShopLink || hasCustomStylingOrChoreo || hasExchangeOrReturnIssue || hasProvincialShip || (tailorMatch && (tailorQty === null || tailorQty >= 10)) || /(?:chiết\s+khấu|khiếu\s+nại)/i.test(rawLower);
+  const activeSess = getSessionTopK(threadId, restJson.savedMemory);
+  const hasActiveCtx = Boolean(activeSess?.activeProduct || (Array.isArray(activeSess?.items) && activeSess.items.length > 0));
+  const asksMoreSamplePhotos = !restJson.hasUserImage &&
+    /(?:anh\s+that|hinh\s+that|anh\s+chup\s+that|hinh\s+chup\s+that|goc\s+chup\s+khac|anh\s+can\s+canh|hinh\s+can\s+canh|anh\s+mac\s+that|hinh\s+mac\s+that|anh\s+mat\s+sau|hinh\s+mat\s+sau|them\s+(?:vai\s+|nhieu\s+|it\s+)?(?:anh|hinh)|(?:vai|nhieu)\s+(?:anh|hinh)\s+(?:khac|nua|cua))/i.test(normRawOnly) &&
+    (hasActiveCtx || /(?:mau\s+(?:nay|do|tren|vua\s+roi|so\s*\d+)|bo\s+(?:nay|do|tren|so\s*\d+)|set\s+(?:nay|do|tren|so\s*\d+)|cai\s+(?:nay|do|tren|so\s*\d+)|san\s+pham\s+nay|cua\s+(?:mau|bo|set|cai|no)|that|goc\s+chup|can\s+canh|mat\s+sau|mac\s+that)/i.test(normRawOnly));
+  const hasForceHandoff = hasExternalNonShopLink || hasCustomStylingOrChoreo || hasExchangeOrReturnIssue || hasProvincialShip || asksMoreSamplePhotos || (tailorMatch && (tailorQty === null || tailorQty >= 10)) || /(?:chiết\s+khấu|khiếu\s+nại)/i.test(rawLower);
   const hasQtySignal = /(?:\b\d+\s*(?:bộ|bo|cái|cai|chiếc|chiec|đôi|doi|set|cặp|cap|đồ|do|người|nguoi)\b|\b(?:so\s+luong|sl)\s*:?\s*\d+\b|\bmột\s+(?:bộ|cặp|đôi|set)\b|\bchỉ\s+1\b)/i.test(normRawOnly);
   const hasDateSignal = /(?:ngay\s*\d+|mung\s*\d+|thu\s*[2-7]|chu\s*nhat|cuoi\s*tuan|hom\s*nay|ngay\s*mai|ngay\s*mot|\bmai\b|\bmot\b|tuan\s*sau|tuan\s*toi|thang\s*\d+|\d{1,2}\s*[\/\-]\s*\d{1,2})/i.test(normRawOnly);
   const hasSizeOrMeasureSignal = /(?:\bsize\b|\b\d{1,3}\s*(?:kg|cm)\b|\b1m\d{1,2}\b|\b(?:cao|nang)\s+\d)/i.test(normRawOnly);
@@ -1216,8 +1221,6 @@ const __prefilterOut = items.map(item => {
   const asksStockSizes = !restJson.hasUserImage && /(?:co\s+(?:nhung\s+)?size\s+gi|con\s+(?:nhung\s+)?size\s+gi|co\s+size\s+nao|nhung\s+size\s+nao)/i.test(normRawOnly) && !/(?:\b\d{1,3}\s*(?:kg|cm)\b|\b1m\d{1,2}\b)/i.test(normRawOnly);
   const prevPending = getPendingHandoff(threadId, restJson.savedMemory);
 
-  const activeSess = getSessionTopK(threadId, restJson.savedMemory);
-  const hasActiveCtx = Boolean(activeSess?.activeProduct || (Array.isArray(activeSess?.items) && activeSess.items.length > 0));
   if (asksStockSizes || hasQtyAndSizeOrder || ((prevPending || hasDirectAvailWithQtyDate || (hasActiveCtx && hasQtySignal && hasDateSignal && !isCalcQuestionOnly)) && (hasQtySignal || hasDateSignal || hasSizeOrMeasureSignal))) {
     // Customer just answered the Smart Intake question -> immediately trigger SILENT_HANDOFF!
     setPendingHandoff(threadId, null);

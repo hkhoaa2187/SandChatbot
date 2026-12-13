@@ -1301,6 +1301,19 @@ try {
     assert.equal(tokMismatch.ok, false);
     assert.equal(tokMismatch.pageIdMatched, false);
     console.log('[PASS] 81. Facebook Messenger production connector (batch, self-echo guard, chunking, whitelist, live send & token verify)');
+
+    // 82. Asking for extra/real photos of the same sample -> SILENT_HANDOFF (never hallucinate unrelated images)
+    const jPhotoList = await postChat('photo-handoff-82a', 'bà ba đỏ trẻ em');
+    assert.equal(jPhotoList.status, 'replied');
+    const jMorePhoto = await postChat('photo-handoff-82a', 'cho mình xem thử vài ảnh của mẫu số 1 nha');
+    assert.equal(jMorePhoto.status, 'silent_handoff');
+    assert.equal(jMorePhoto.replyText, '');
+    assert.ok(Boolean(jMorePhoto.staffNotice), 'Expected staffNotice when customer asks for more photos of sample 1');
+
+    const jRealPhoto = await postChat('photo-handoff-82b', 'cho xem ảnh thật của mẫu này đi shop');
+    assert.equal(jRealPhoto.status, 'silent_handoff');
+    assert.equal(jRealPhoto.replyText, '');
+    console.log('[PASS] 82. Extra/real photos of same sample ("vài ảnh của mẫu số 1", "ảnh thật") -> SILENT_HANDOFF');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

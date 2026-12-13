@@ -1343,6 +1343,22 @@ try {
     assert.ok(jArmyPick2.replyText.includes('100k'), `Expected sample #2 price 100k, got: ${jArmyPick2.replyText}`);
     assert.ok(sysPrompt83.includes('NGOẠI TRỪ câu chào hỏi/gọi shop'), 'Prompt must exempt simple greetings like "dạ shop ơi" from SILENT_HANDOFF');
     console.log('[PASS] 84. "Dạ bộ số 2 giá sao shop" -> PICK_INDEX sample #2 & greeting exemption verified');
+
+    // 85. Rental duration policy queries ("lấy 4 ngày thì tính sao", "được mấy ngày") -> POLICY_OR_CHAT with 0 unrelated images
+    const rPol4d = runPrefilter('Dạ lấy 4 ngày thì tính sao ạ');
+    assert.equal(rPol4d.queryMode, 'POLICY_OR_CHAT');
+    assert.equal(rPol4d.matchedCount, 0);
+    const jPol4d = await postChat('pol-4days-85', 'Dạ lấy 4 ngày thì tính sao ạ');
+    assert.equal(jPol4d.status, 'replied');
+    assert.equal(jPol4d.imageUrls.length, 0, `Policy reply must never attach random product images, got: ${JSON.stringify(jPol4d.imageUrls)}`);
+    const sanPol = parseAndSanitizeReply({
+      rawReply: JSON.stringify({ message: 'dạ phụ thu +30%/ngày', image_urls: ['https://cdn.hstatic.net/fake.jpg'] }),
+      preJson: { queryMode: 'POLICY_OR_CHAT', topProducts: [{ full_img: 'https://cdn.hstatic.net/fake.jpg' }] },
+      threadId: 'pol-san-85',
+      stateFile: TEMP_STATE
+    });
+    assert.equal(sanPol.image_urls.length, 0, 'POLICY_OR_CHAT must strip non-policy images');
+    console.log('[PASS] 85. Rental duration policy ("lấy 4 ngày thì tính sao") -> POLICY_OR_CHAT & 0 unrelated images');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

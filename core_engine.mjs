@@ -375,7 +375,10 @@ export function parseAndSanitizeReply({ rawReply, preJson = {}, threadId = '', m
     }
   }
 
-  if (allowedImgs.size > 0 && imageUrls.length > 0) {
+  if (preJson.queryMode === 'POLICY_OR_CHAT') {
+    const policyAllowed = new Set((Array.isArray(preJson.policyImageUrls) ? preJson.policyImageUrls : []).map(normalizeImageUrl).filter(Boolean));
+    imageUrls = policyAllowed.size > 0 ? imageUrls.filter(u => policyAllowed.has(u)) : [];
+  } else if (allowedImgs.size > 0 && imageUrls.length > 0) {
     imageUrls = imageUrls.filter(u => allowedImgs.has(u));
   } else if (allowedImgs.size === 0) {
     imageUrls = [];
@@ -2165,7 +2168,7 @@ const __prefilterOut = items.map(item => {
   }
 
   const isPolicyQuery = detectedTypes.length === 0 && detectedSkus.length === 0 && detectedMaterials.length === 0 && detectedColors.length === 0 && (
-    /(?:dia\s+chi|o\s+dau|cho\s+nao|gio\s+mo\s+cua|mo\s+cua.*may\s+gio|may\s+gio|dong\s+cua|quy\s+dinh|the\s+chan|dat\s+coc|phu\s+thu|tre\s+\d*\s*ngay|giat\s+ui|lam\s+rach|dinh\s+ban|hu\s+hong|den\s+bu|doi\s+size|hoa\s+don|vat|hotline|so\s+dien\s+thoai|sdt|lien\s+he|giao\s+qua|giao\s+hang|phi\s+ship|grab|ahamove|ship\s+(?:qua\s+)?(?:quan|noi\s+thanh|hcm|sai\s+gon)|gia\s+thue\s+bao\s+nhieu|thue\s+1\s+ngay|cam\s+on|thank)/i.test(chatNorm) ||
+    /(?:dia\s+chi|o\s+dau|cho\s+nao|gio\s+mo\s+cua|mo\s+cua.*may\s+gio|may\s+gio|dong\s+cua|quy\s+dinh|the\s+chan|dat\s+coc|phu\s+thu|tre\s+\d*\s*ngay|(?:lay|thue|giu|muon|qua)\s+\d+\s*ngay|(?:duoc|toi\s+da|thue\s+duoc|mot\s+lan)\s+may\s+ngay|bao\s+nhieu\s+ngay|tra\s+(?:cham|tre)|giat\s+ui|lam\s+rach|dinh\s+ban|hu\s+hong|den\s+bu|doi\s+size|hoa\s+don|vat|hotline|so\s+dien\s+thoai|sdt|lien\s+he|giao\s+qua|giao\s+hang|phi\s+ship|grab|ahamove|ship\s+(?:qua\s+)?(?:quan|noi\s+thanh|hcm|sai\s+gon)|gia\s+thue\s+bao\s+nhieu|thue\s+1\s+ngay|cam\s+on|thank)/i.test(chatNorm) ||
     (/\b\d{1,2}h\b/i.test(chatNorm) && /(?:mo|cua|shop|don|lam\s+viec)/i.test(chatNorm))
   );
 

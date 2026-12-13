@@ -1076,6 +1076,19 @@ try {
     assert.equal(jFlush.results.length, 1);
     assert.equal(jFlush.results[0].status, 'replied');
     console.log('[PASS] 70. Per-thread Debounce Queue, In-Flight Lock & /api/chat/enqueue + /flush');
+
+    // 71. Qty + size/measurements & stock size availability -> SILENT_HANDOFF (never intercepted by SIZE_ADVISOR)
+    await postChat('http-qty-size-71a', 'bà ba đỏ');
+    await postChat('http-qty-size-71a', '1');
+    const jQtySize = await postChat('http-qty-size-71a', 'Dạ mình cần số lượng 5 và size các bạn nữ khoảng 1m52 50kg');
+    assert.equal(jQtySize.status, 'silent_handoff');
+    assert.equal(jQtySize.replyText, '');
+    assert.ok(Boolean(jQtySize.staffNotice), 'Expected staffNotice for qty+size handoff');
+
+    const jStockSizes = await postChat('http-qty-size-71b', 'Dạ bộ màu đỏ có những size gì ạ');
+    assert.equal(jStockSizes.status, 'silent_handoff');
+    assert.equal(jStockSizes.replyText, '');
+    console.log('[PASS] 71. Qty + size/measurements & stock size availability -> SILENT_HANDOFF');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

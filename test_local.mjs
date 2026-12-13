@@ -894,7 +894,41 @@ async function handleTurn(payload) {
     const sampleSum = activeAnchor ? `${activeAnchor.sku || ''} ${activeAnchor.sn || activeAnchor.n || ''} (${activeAnchor.gp || ''})`.trim() : '';
     appendMessage(threadId, 'user', chatInputForFlow, { meta: { channel, pageLabel }, supabase: supabaseCfg });
     appendMessage(threadId, 'system', 'SILENT_HANDOFF', { meta: { channel, pageLabel, reason: preJson.fastPathType || preJson.queryMode }, supabase: supabaseCfg });
-    upsertConversationState(threadId, {
+    let postReplyStaffNotice = null;
+  if (preJson.handoffAfterReply) {
+    simulatorMetrics.handoffs += 1;
+    mutePermanently({ threadId, senderName, chatInput: chatInputForFlow, stateFile: STATE_FILE, staticStore });
+    postReplyStaffNotice = buildStaffNotice({
+      threadId,
+      senderName,
+      chatInput: chatInputForFlow,
+      channel,
+      pageLabel,
+      staffThreadId,
+      msgType: 1,
+      reason: preJson.handoffReason || preJson.fastPathType || 'HANDOFF_AFTER_REPLY',
+      stateFile: STATE_FILE
+    });
+    const sampleSum = activeAnchor ? `${activeAnchor.sku || ''} ${activeAnchor.sn || activeAnchor.n || ''} (${activeAnchor.gp || ''})`.trim() : '';
+    recordHandoff(threadId, {
+      senderName,
+      activeSku: activeAnchor?.sku || '',
+      sampleSummary: sampleSum,
+      customerRequest: rawUserText || '(Ảnh)',
+      supabase: supabaseCfg
+    });
+    handoffLogs.unshift({
+      ts: new Date().toISOString(),
+      channel,
+      threadId,
+      senderName,
+      text: rawUserText || '(Ảnh)',
+      reason: preJson.handoffReason || preJson.fastPathType || 'HANDOFF_AFTER_REPLY'
+    });
+    if (handoffLogs.length > 30) handoffLogs.length = 30;
+  }
+
+  upsertConversationState(threadId, {
       senderName,
       activeSku: activeAnchor?.sku || '',
       activeProduct: activeAnchor,
@@ -975,6 +1009,40 @@ async function handleTurn(payload) {
     meta: { channel, pageLabel, queryMode: preJson.queryMode, fastPathType: preJson.fastPathType || null },
     supabase: supabaseCfg
   });
+  let postReplyStaffNotice = null;
+  if (preJson.handoffAfterReply) {
+    simulatorMetrics.handoffs += 1;
+    mutePermanently({ threadId, senderName, chatInput: chatInputForFlow, stateFile: STATE_FILE, staticStore });
+    postReplyStaffNotice = buildStaffNotice({
+      threadId,
+      senderName,
+      chatInput: chatInputForFlow,
+      channel,
+      pageLabel,
+      staffThreadId,
+      msgType: 1,
+      reason: preJson.handoffReason || preJson.fastPathType || 'HANDOFF_AFTER_REPLY',
+      stateFile: STATE_FILE
+    });
+    const sampleSum = activeAnchor ? `${activeAnchor.sku || ''} ${activeAnchor.sn || activeAnchor.n || ''} (${activeAnchor.gp || ''})`.trim() : '';
+    recordHandoff(threadId, {
+      senderName,
+      activeSku: activeAnchor?.sku || '',
+      sampleSummary: sampleSum,
+      customerRequest: rawUserText || '(Ảnh)',
+      supabase: supabaseCfg
+    });
+    handoffLogs.unshift({
+      ts: new Date().toISOString(),
+      channel,
+      threadId,
+      senderName,
+      text: rawUserText || '(Ảnh)',
+      reason: preJson.handoffReason || preJson.fastPathType || 'HANDOFF_AFTER_REPLY'
+    });
+    if (handoffLogs.length > 30) handoffLogs.length = 30;
+  }
+
   upsertConversationState(threadId, {
     senderName,
     activeSku: activeAnchor?.sku || '',
@@ -1028,7 +1096,8 @@ async function handleTurn(payload) {
     topKButtons,
     quickActions: reply.quickActions || [],
     outboundPayload,
-    staffNotice: null,
+    handoffAfterReply: Boolean(postReplyStaffNotice),
+    staffNotice: postReplyStaffNotice,
     state: readStateSafe(),
     debug: {
       channel,

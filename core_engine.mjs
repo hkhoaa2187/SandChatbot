@@ -1145,6 +1145,35 @@ const __prefilterOut = items.map(item => {
   const rawLower = rawTextOnly.toLowerCase();
   const normRawOnly = normVi(rawTextOnly);
 
+  const hasExternalNonShopLink = /https?:\/\/(?!(?:www\.)?sandoutfit\.com\b|(?:cdn|product)\.hstatic\.net\b)[^\s]+/i.test(rawTextOnly);
+  const hasCustomStylingOrChoreo = /(?:phoi\s+thu\s+giup|phoi\s+do\s+giup|phoi\s+giup|tu\s+van\s+phoi|mua\s+bai\s+nay|nhay\s+bai\s+nay|dien\s+bai\s+nay|theo\s+bai\s+nay|theo\s+clip|theo\s+video)/i.test(normRawOnly);
+  const hasExchangeOrReturnIssue = /(?:doi\s+tra|doi\s+do|doi\s+bo|doi\s+mau|doi\s+size|doi\s+cai\s+khac|hoan\s+tien|hoan\s+coc|tra\s+lai\s+do)/i.test(normRawOnly);
+  const asksReturnShippingAddress = !hasExchangeOrReturnIssue && !hasExternalNonShopLink && !hasCustomStylingOrChoreo &&
+    /(?:\btra\s+do\b|\bgui\s+tra\b|\bship\b[^.\n]{0,40}\b(?:qua\s+)?tra\b|\bbook\b[^.\n]{0,40}\btra\b|\bmang\b[^.\n]{0,40}\b(?:qua\s+)?tra\b|\bdem\b[^.\n]{0,40}\b(?:qua\s+)?tra\b|\bqua\s+tra\s+do\b|\bdia\s+chi\s+tra\b)/i.test(normRawOnly);
+  if (asksReturnShippingAddress) {
+    const returnImg = String(process.env.SAND_RETURN_NOTICE_IMAGE_URL || '/assets/tra_do_luu_y.jpg').trim();
+    const fastOut = JSON.stringify({
+      message: 'dạ shop gửi mình thông tin nhận trả đồ nha ạ (bạn ghi tên + ngày thuê + sđt bỏ vào túi đồ giúp shop để tránh nhầm lẫn nhé)',
+      image_urls: [returnImg]
+    });
+    return {
+      json: {
+        ...restJson,
+        fastPathReply: true,
+        fastPathType: 'RETURN_INFO_CARD',
+        fastPathOutput: fastOut,
+        output: fastOut,
+        queryMode: 'POLICY_OR_CHAT',
+        policyImageUrls: [returnImg],
+        handoffAfterReply: true,
+        handoffReason: 'RETURN_INFO_CARD_AND_HANDOFF',
+        matchedCount: 0,
+        topProducts: [],
+        top5Products: []
+      }
+    };
+  }
+
   // === NON-OUTFIT GATE (Ảnh hóa đơn, thỏa thuận thuê, bill CK, CCCD, screenshot chat, không phải trang phục -> SILENT_HANDOFF cho nhân viên) ===
   if (restJson.hasUserImage && (restJson.visionIsOutfit === false || restJson.visualSearchRes?.is_likely_non_outfit === true)) {
     setPendingHandoff(threadId, null);
@@ -1191,38 +1220,15 @@ const __prefilterOut = items.map(item => {
       }
     };
   }
-  const hasExternalNonShopLink = /https?:\/\/(?!(?:www\.)?sandoutfit\.com\b|(?:cdn|product)\.hstatic\.net\b)[^\s]+/i.test(rawTextOnly);
-  const hasCustomStylingOrChoreo = /(?:phoi\s+thu\s+giup|phoi\s+do\s+giup|phoi\s+giup|tu\s+van\s+phoi|mua\s+bai\s+nay|nhay\s+bai\s+nay|dien\s+bai\s+nay|theo\s+bai\s+nay|theo\s+clip|theo\s+video)/i.test(normRawOnly);
-  const hasExchangeOrReturnIssue = !restJson.hasUserImage && /(?:doi\s+tra|doi\s+do|doi\s+bo|doi\s+mau|doi\s+size|doi\s+cai\s+khac|hoan\s+tien|hoan\s+coc|tra\s+lai\s+do)/i.test(normRawOnly);
-  const asksReturnShippingAddress = !restJson.hasUserImage && !hasExchangeOrReturnIssue && !hasExternalNonShopLink && !hasCustomStylingOrChoreo &&
-    /(?:\btra\s+do\b|\bgui\s+tra\b|\bship\b[^.\n]{0,40}\b(?:qua\s+)?tra\b|\bbook\b[^.\n]{0,40}\btra\b|\bmang\b[^.\n]{0,40}\b(?:qua\s+)?tra\b|\bdem\b[^.\n]{0,40}\b(?:qua\s+)?tra\b|\bqua\s+tra\s+do\b|\bdia\s+chi\s+tra\b)/i.test(normRawOnly);
-  if (asksReturnShippingAddress) {
-    const returnImg = String(process.env.SAND_RETURN_NOTICE_IMAGE_URL || '/assets/tra_do_luu_y.jpg').trim();
-    const fastOut = JSON.stringify({
-      message: 'dạ shop gửi mình thông tin nhận trả đồ nha ạ (bạn ghi tên + ngày thuê + sđt bỏ vào túi đồ giúp shop để tránh nhầm lẫn nhé)',
-      image_urls: [returnImg]
-    });
-    return {
-      json: {
-        ...restJson,
-        fastPathReply: true,
-        fastPathType: 'RETURN_INFO_CARD',
-        fastPathOutput: fastOut,
-        output: fastOut,
-        queryMode: 'POLICY_OR_CHAT',
-        policyImageUrls: [returnImg],
-        matchedCount: 0,
-        topProducts: [],
-        top5Products: []
-      }
-    };
-  }
   const activeSess = getSessionTopK(threadId, restJson.savedMemory);
   const hasActiveCtx = Boolean(activeSess?.activeProduct || (Array.isArray(activeSess?.items) && activeSess.items.length > 0));
   const asksMoreSamplePhotos = !restJson.hasUserImage &&
     /(?:anh\s+that|hinh\s+that|anh\s+chup\s+that|hinh\s+chup\s+that|goc\s+chup\s+khac|anh\s+can\s+canh|hinh\s+can\s+canh|anh\s+mac\s+that|hinh\s+mac\s+that|anh\s+mat\s+sau|hinh\s+mat\s+sau|them\s+(?:vai\s+|nhieu\s+|it\s+)?(?:anh|hinh)|(?:vai|nhieu)\s+(?:anh|hinh)\s+(?:khac|nua|cua))/i.test(normRawOnly) &&
     (hasActiveCtx || /(?:mau\s+(?:nay|do|tren|vua\s+roi|so\s*\d+)|bo\s+(?:nay|do|tren|so\s*\d+)|set\s+(?:nay|do|tren|so\s*\d+)|cai\s+(?:nay|do|tren|so\s*\d+)|san\s+pham\s+nay|cua\s+(?:mau|bo|set|cai|no)|that|goc\s+chup|can\s+canh|mat\s+sau|mac\s+that)/i.test(normRawOnly));
-  const hasForceHandoff = hasExternalNonShopLink || hasCustomStylingOrChoreo || hasExchangeOrReturnIssue || hasProvincialShip || asksMoreSamplePhotos || (tailorMatch && (tailorQty === null || tailorQty >= 10)) || /(?:chiết\s+khấu|khiếu\s+nại)/i.test(rawLower);
+  const asksPickupShippingHandoff = !asksReturnShippingAddress &&
+    /(?:book\s+ship|dat\s+ship|goi\s+ship|goi\s+grab|dat\s+grab|book\s+grab|ship\s+(?:qua\s+)?lay|lay\s+do.*ship|giao\s+di|ship\s+di)/i.test(normRawOnly) &&
+    !/(?:bao\s+nhieu|phi\s+ship|tinh\s+phi|gia\s+ship|co\s+ship.*khong|co\s+giao.*khong)/i.test(normRawOnly);
+  const hasForceHandoff = hasExternalNonShopLink || hasCustomStylingOrChoreo || hasExchangeOrReturnIssue || hasProvincialShip || asksPickupShippingHandoff || asksMoreSamplePhotos || (tailorMatch && (tailorQty === null || tailorQty >= 10)) || /(?:chiết\s+khấu|khiếu\s+nại)/i.test(rawLower);
   const hasQtySignal = /(?:\b\d+\s*(?:bộ|bo|cái|cai|chiếc|chiec|đôi|doi|set|cặp|cap|đồ|do|người|nguoi)\b|\b(?:so\s+luong|sl)\s*:?\s*\d+\b|\bmột\s+(?:bộ|cặp|đôi|set)\b|\bchỉ\s+1\b)/i.test(normRawOnly);
   const hasDateSignal = /(?:ngay\s*\d+|mung\s*\d+|thu\s*[2-7]|chu\s*nhat|cuoi\s*tuan|hom\s*nay|ngay\s*mai|ngay\s*mot|\bmai\b|\bmot\b|tuan\s*sau|tuan\s*toi|thang\s*\d+|\d{1,2}\s*[\/\-]\s*\d{1,2})/i.test(normRawOnly);
   const hasSizeOrMeasureSignal = /(?:\bsize\b|\b\d{1,3}\s*(?:kg|cm)\b|\b1m\d{1,2}\b|\b(?:cao|nang)\s+\d)/i.test(normRawOnly);

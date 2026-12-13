@@ -1359,6 +1359,24 @@ try {
     });
     assert.equal(sanPol.image_urls.length, 0, 'POLICY_OR_CHAT must strip non-policy images');
     console.log('[PASS] 85. Rental duration policy ("lấy 4 ngày thì tính sao") -> POLICY_OR_CHAT & 0 unrelated images');
+
+    // 86. Book ship return with receipt image -> send tra_do_luu_y.jpg THEN handoff to staff; book ship pickup -> SILENT_HANDOFF
+    const jRetReceipt = await postChat('ret-receipt-86a', 'Dạ em muốn book ship trả đồ ạ', {
+      imageBase64: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      mockPhotoType: 'non_outfit'
+    });
+    assert.equal(jRetReceipt.status, 'replied');
+    assert.equal(jRetReceipt.debug.fastPathType, 'RETURN_INFO_CARD');
+    assert.deepEqual(jRetReceipt.imageUrls, ['/assets/tra_do_luu_y.jpg']);
+    assert.equal(jRetReceipt.handoffAfterReply, true);
+    assert.ok(Boolean(jRetReceipt.staffNotice), 'Expected staffNotice after sending return info card');
+    const jRetFollow = await postChat('ret-receipt-86a', 'Shop cho em xin thông tin');
+    assert.equal(jRetFollow.status, 'blocked_muted', 'Thread must be muted/handed off after sending return info card');
+
+    const jPickup = await postChat('pickup-ship-86b', 'Dạ em muốn book ship lấy đồ ạ');
+    assert.equal(jPickup.status, 'silent_handoff');
+    assert.equal(jPickup.replyText, '');
+    console.log('[PASS] 86. Return ship (+receipt image) sends card then handoffs; pickup ship -> SILENT_HANDOFF');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

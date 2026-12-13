@@ -1241,6 +1241,66 @@ try {
       assert.ok(omni80.includes(uiId), `Missing urgent/visual alert UI element: ${uiId}`);
     }
     console.log('[PASS] 80. Urgent Bot Control API & Sand OmniAI visual staff-alert UI verified');
+
+    // 81. Facebook Messenger production connector: batch parsing, Bot Self-Echo vs Staff Echo, chunking, whitelist, live send & token verify
+    const fbConn = await import('../connectors/facebook.mjs');
+    const sentMids = new Set(['m_bot_123']);
+    const batchPayload = {
+      object: 'page',
+      entry: [{
+        id: '102938475612345',
+        messaging: [
+          { sender: { id: '102938475612345' }, recipient: { id: '999001' }, message: { mid: 'm_bot_123', is_echo: true, text: 'bot reply' } },
+          { sender: { id: '102938475612345' }, recipient: { id: '999001' }, message: { mid: 'm_bot_app', app_id: '777888', is_echo: true, text: 'bot app echo' } },
+          { sender: { id: '102938475612345' }, recipient: { id: '999002' }, message: { mid: 'm_staff_1', is_echo: true, text: 'nhân viên nhắn trên Sapo' } },
+          { sender: { id: '999003' }, recipient: { id: '102938475612345' }, message: { mid: 'm_cust_1', text: 'có áo bà ba không' } }
+        ]
+      }]
+    };
+    const parsedBatch = fbConn.parseIncomingBatch(batchPayload, { ownAppId: '777888', sentMessageIds: sentMids });
+    assert.equal(parsedBatch.length, 4);
+    assert.equal(parsedBatch[0].ignoreAsBotSelfEcho, true, 'Bot mid echo must be ignored (no self-mute)');
+    assert.equal(parsedBatch[1].ignoreAsBotSelfEcho, true, 'Bot app_id echo must be ignored (no self-mute)');
+    assert.equal(parsedBatch[2].ignoreAsBotSelfEcho, false);
+    assert.equal(parsedBatch[2].isSelf, true, 'Human staff echo from Sapo/Meta must trigger Auto-Mute 12h');
+    assert.equal(parsedBatch[3].isSelf, false);
+    assert.equal(parsedBatch[3].threadId, 'fb_999003');
+
+    const longChunks = fbConn.splitMessengerText('A'.repeat(2500) + '\n\n' + 'B'.repeat(1500), 1900);
+    assert.ok(longChunks.length >= 3 && longChunks.every((c) => c.length <= 1900), 'Messenger text must chunk <= 1900 chars');
+
+    assert.equal(fbConn.isPsidAllowed('999001', ''), true);
+    assert.equal(fbConn.isPsidAllowed('fb_999001', '999001,999002'), true);
+    assert.equal(fbConn.isPsidAllowed('999099', '999001,999002'), false);
+
+    const mockFetchCalls = [];
+    const mockFetch = async (url, opts) => {
+      mockFetchCalls.push({ url, body: opts?.body ? JSON.parse(opts.body) : null });
+      if (url.includes('/me?fields=id,name')) {
+        return { ok: true, status: 200, json: async () => ({ id: '102938475612345', name: 'Sand Outfit Page' }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ recipient_id: '999003', message_id: `m_live_${mockFetchCalls.length}` }) };
+    };
+    const liveSendRes = await fbConn.sendFacebookOutbound({
+      recipientId: 'fb_999003',
+      replyText: 'Dạ shop có nhiều mẫu ạ',
+      imageUrls: ['https://sandoutfit.com/img1.jpg'],
+      pageAccessToken: 'EAAG_MOCK_TOKEN',
+      dryRun: false,
+      sentMessageIds: sentMids,
+      fetchImpl: mockFetch
+    });
+    assert.equal(liveSendRes.ok, true);
+    assert.equal(liveSendRes.sentCount, 2, 'Should send 1 text + 1 image request');
+    assert.ok(liveSendRes.sentMids.every((m) => sentMids.has(m)), 'Sent mids must be recorded for self-echo guard');
+
+    const tokOk = await fbConn.verifyFacebookTokenLive({ pageAccessToken: 'EAAG_MOCK_TOKEN', pageId: '102938475612345', fetchImpl: mockFetch });
+    assert.equal(tokOk.ok, true);
+    assert.equal(tokOk.pageIdMatched, true);
+    const tokMismatch = await fbConn.verifyFacebookTokenLive({ pageAccessToken: 'EAAG_MOCK_TOKEN', pageId: '999999', fetchImpl: mockFetch });
+    assert.equal(tokMismatch.ok, false);
+    assert.equal(tokMismatch.pageIdMatched, false);
+    console.log('[PASS] 81. Facebook Messenger production connector (batch, self-echo guard, chunking, whitelist, live send & token verify)');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

@@ -491,6 +491,40 @@ async function queryVisualSearch(imageBase64, topK = 8) {
 const quoteCtxMap = createQuoteContextMap(500);
 const sseClients = new Map();
 
+function createBoundedIdSet(maxSize = 2000) {
+  const map = new Map();
+  return {
+    add(id) {
+      const k = String(id || '').trim();
+      if (!k) return;
+      if (map.has(k)) map.delete(k);
+      map.set(k, Date.now());
+      while (map.size > maxSize) {
+        const oldest = map.keys().next().value;
+        map.delete(oldest);
+      }
+    },
+    has(id) {
+      const k = String(id || '').trim();
+      return Boolean(k && map.has(k));
+    }
+  };
+}
+const fbSentMids = createBoundedIdSet(2000);
+
+function getFacebookRuntimeConfig() {
+  const envVal = (k) => String(process.env[k] ?? localEnv[k] ?? '').trim();
+  const liveRaw = envVal('SAND_FB_LIVE_SEND').toLowerCase();
+  const pageAccessToken = envVal('SAND_FB_PAGE_ACCESS_TOKEN');
+  const appSecret = envVal('SAND_FB_APP_SECRET');
+  const verifyToken = envVal('SAND_FB_VERIFY_TOKEN');
+  const pageId = envVal('SAND_FB_PAGE_ID');
+  const appId = envVal('SAND_FB_APP_ID');
+  const allowedPsids = envVal('SAND_FB_ALLOWED_PSIDS');
+  const liveSend = (liveRaw === 'true' || liveRaw === '1') && Boolean(pageAccessToken);
+  return { pageId, pageAccessToken, appSecret, verifyToken, appId, allowedPsids, liveSend };
+}
+
 function pushSseEvent(threadId, eventName, data) {
   const tid = String(threadId || '').trim();
   const clients = sseClients.get(tid);
@@ -512,11 +546,31 @@ async function handleBatchTurns(threadId, batchItems) {
   });
   const tasks = splitOrMergeBatchMessages(normalized);
   const results = [];
+  const fbCfg = getFacebookRuntimeConfig();
   for (const task of tasks) {
     const res = await handleTurn(task);
     results.push(res);
     if (res?.outboundMessageId && Array.isArray(res.debug?.top5Summary) && res.topProducts?.[0]) {
       quoteCtxMap.remember(res.outboundMessageId, res.topProducts[0]);
+    }
+    if (task.channel === 'facebook' && task._fbLiveDispatch && res?.status === 'replied' && fbCfg.liveSend) {
+      try {
+        const sendRes = await CONNECTORS.facebook.sendFacebookOutbound({
+          recipientId: task.rawUserId || task.threadId,
+          replyText: res.replyText,
+          imageUrls: res.imageUrls || [],
+          pageAccessToken: fbCfg.pageAccessToken,
+          dryRun: false,
+          sentMessageIds: fbSentMids,
+          showTyping: true
+        });
+        res.liveDelivery = sendRes;
+        if (!sendRes.ok) {
+          console.error('[Facebook Live Send Error]', JSON.stringify(sendRes.errors));
+        }
+      } catch (err) {
+        console.error('[Facebook Live Send Exception]', err?.message || err);
+      }
     }
     pushSseEvent(threadId, 'turn_result', res);
   }
@@ -1160,6 +1214,14 @@ const server = http.createServer(async (req, res) => {
         supabaseSync: memInfo.supabaseSync
       },
       catalog: { productsCount: artifacts.productsList.length, collectionsCount: artifacts.collectionsMap.length },
+      facebook: (() => {
+        const fb = getFacebookRuntimeConfig();
+        return {
+          configured: Boolean(fb.pageAccessToken && fb.appSecret && fb.verifyToken),
+          liveSend: fb.liveSend,
+          hasWhitelist: Boolean(fb.allowedPsids)
+        };
+      })(),
       metrics: simulatorMetrics
     });
     return;
@@ -1197,6 +1259,12 @@ const server = http.createServer(async (req, res) => {
           appSecret: parsed.config?.appSecret,
           refreshToken: parsed.config?.refreshToken,
           dryRun: true
+        });
+      }
+      if (parsed.channel === 'facebook' && parsed.testLiveToken && validation.ok) {
+        validation.liveTokenCheck = await connector.verifyFacebookTokenLive({
+          pageAccessToken: parsed.config?.pageAccessToken,
+          pageId: parsed.config?.pageId
         });
       }
       sendJson(res, 200, validation);
@@ -1247,12 +1315,13 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (pathname === '/webhook/facebook') {
+    const fbCfg = getFacebookRuntimeConfig();
     if (req.method === 'GET') {
       const query = Object.fromEntries(reqUrl.searchParams.entries());
       const ver = CONNECTORS.facebook.verifyWebhook({
         method: 'GET',
         query,
-        config: { verifyToken: process.env.SAND_FB_VERIFY_TOKEN || '' }
+        config: { verifyToken: fbCfg.verifyToken }
       });
       res.writeHead(ver.status || (ver.ok ? 200 : 403), { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end(ver.ok ? ver.challenge : 'Forbidden');
@@ -1266,19 +1335,84 @@ const server = http.createServer(async (req, res) => {
           method: 'POST',
           headers: req.headers,
           rawBody: raw,
-          config: { appSecret: process.env.SAND_FB_APP_SECRET || '' }
+          config: { appSecret: fbCfg.appSecret }
         });
         if (!ver.ok) {
           sendJson(res, ver.status || 401, { ok: false, error: ver.reason });
           return;
         }
-        const normalizedEvent = CONNECTORS.facebook.parseIncoming(body);
-        if (normalizedEvent.isNonMessageEvent) {
-          sendJson(res, 200, { ok: true, ignored: true, channel: 'facebook' });
+        const events = CONNECTORS.facebook.parseIncomingBatch(body, {
+          ownAppId: fbCfg.appId,
+          sentMessageIds: fbSentMids
+        });
+        const actionable = events.filter((ev) => !ev.isNonMessageEvent && !ev.ignoreAsBotSelfEcho);
+        if (actionable.length === 0) {
+          const reason = events.some((ev) => ev.ignoreAsBotSelfEcho) ? 'bot_self_echo_ignored' : 'non_message_event';
+          sendJson(res, 200, { ok: true, ignored: true, reason, channel: 'facebook' });
           return;
         }
-        const turnResult = await handleTurn({ ...normalizedEvent, channel: 'facebook', pageLabel: 'Facebook Messenger Webhook' });
-        sendJson(res, 200, { ok: true, channel: 'facebook', normalizedEvent, turnResult, outboundPayload: turnResult.outboundPayload });
+
+        // Live production mode: ACK 200 immediately (<5s Meta requirement), then debounce & send via Graph API
+        if (fbCfg.liveSend) {
+          sendJson(res, 200, { ok: true, accepted: true, channel: 'facebook', count: actionable.length });
+          (async () => {
+            for (const ev of actionable) {
+              if (ev.isSelf) {
+                await handleTurn({ ...ev, channel: 'facebook', pageLabel: 'Facebook Messenger' }).catch((e) => {
+                  console.error('[Facebook Staff Echo Error]', e?.message || e);
+                });
+                continue;
+              }
+              if (!CONNECTORS.facebook.isPsidAllowed(ev.rawUserId, fbCfg.allowedPsids)) {
+                console.log(`[Facebook Whitelist] Skipped PSID ${ev.rawUserId} (not in SAND_FB_ALLOWED_PSIDS)`);
+                continue;
+              }
+              let imageBase64 = '';
+              let imageMimeType = 'image/jpeg';
+              if (ev.hasUserImage && ev.imageUrl) {
+                const dl = await CONNECTORS.facebook.downloadFacebookImage(ev.imageUrl);
+                if (dl.ok) {
+                  imageBase64 = dl.base64;
+                  imageMimeType = dl.mimeType;
+                }
+              }
+              chatBatchQueue.enqueue(ev.threadId, {
+                ...ev,
+                channel: 'facebook',
+                pageLabel: 'Facebook Messenger',
+                imageBase64,
+                imageMimeType,
+                _fbLiveDispatch: true
+              });
+            }
+          })().catch((e) => console.error('[Facebook Async Worker Error]', e?.message || e));
+          return;
+        }
+
+        // Safe Dry-Run / Simulator mode: process synchronously & return full payload without calling Graph API
+        const firstEvent = actionable[0];
+        let imageBase64 = '';
+        let imageMimeType = 'image/jpeg';
+        if (firstEvent.hasUserImage && firstEvent.imageUrl && body._downloadImage) {
+          const dl = await CONNECTORS.facebook.downloadFacebookImage(firstEvent.imageUrl);
+          if (dl.ok) { imageBase64 = dl.base64; imageMimeType = dl.mimeType; }
+        }
+        const turnResult = await handleTurn({
+          ...firstEvent,
+          channel: 'facebook',
+          pageLabel: 'Facebook Messenger Webhook',
+          imageBase64,
+          imageMimeType
+        });
+        sendJson(res, 200, {
+          ok: true,
+          channel: 'facebook',
+          dryRun: true,
+          batchCount: actionable.length,
+          normalizedEvent: firstEvent,
+          turnResult,
+          outboundPayload: turnResult.outboundPayload
+        });
       } catch (err) {
         sendJson(res, 400, { ok: false, error: err.message });
       }

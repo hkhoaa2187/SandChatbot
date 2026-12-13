@@ -1994,6 +1994,7 @@
           <div>• Số kênh hỗ trợ: <strong>${d.channelsCount} nền tảng độc lập</strong></div>
           <div>• Kho sản phẩm RAG: <strong>${d.catalog?.productsCount || 0} SP / ${d.catalog?.collectionsCount || 0} danh mục</strong></div>
           <div>• Visual Search (3457): <strong>${d.visualSearch?.ok ? `Sẵn sàng (${d.visualSearch.indexedCount} vector)` : 'Chưa bật'}</strong></div>
+          <div>• Facebook Messenger: <strong>${d.facebook?.liveSend ? (d.facebook.hasWhitelist ? 'Đang chạy THẬT (Whitelist PSID)' : 'Đang chạy THẬT (Mọi khách)') : (d.facebook?.configured ? 'Đã có Key (Dry-Run an toàn)' : 'Chưa cấu hình trong .env.local')}</strong></div>
           <div>• Bộ nhớ: <strong>${escHtml(d.memory?.backend || '')} (${d.memory?.storedMessages || 0} tin nhắn)</strong></div>`;
       } catch {}
     }
@@ -2157,13 +2158,25 @@
       const r = await fetch('/api/channels/validate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ channel: chId, config, testRefresh: chId === 'zalo_oa' })
+        body: JSON.stringify({
+          channel: chId,
+          config,
+          testRefresh: chId === 'zalo_oa',
+          testLiveToken: chId === 'facebook'
+        })
       });
       const d = await r.json();
       const msgEl = document.getElementById('connValidateMsg');
+      const liveFb = d.liveTokenCheck;
+      if (liveFb) {
+        msgEl.innerHTML = liveFb.ok
+          ? `<div class="conn-banner ok" style="margin:0;">${escHtml(liveFb.message)}</div>`
+          : `<div class="conn-banner warn" style="margin:0;">Cấu hình đủ trường, nhưng kiểm tra Token Graph API thất bại: ${escHtml(liveFb.error || liveFb.message || 'Lỗi không xác định')}</div>`;
+        return;
+      }
       msgEl.innerHTML = d.ok
-        ? `<div class="conn-banner ok" style="margin:0;">✅ ${escHtml(d.message)}${d.oauthRefreshCheck ? `<br/><small>${escHtml(d.oauthRefreshCheck.note)}</small>` : ''}</div>`
-        : `<div class="conn-banner warn" style="margin:0;">❌ ${escHtml(d.message)}</div>`;
+        ? `<div class="conn-banner ok" style="margin:0;">${escHtml(d.message)}${d.oauthRefreshCheck ? `<br/><small>${escHtml(d.oauthRefreshCheck.note)}</small>` : ''}</div>`
+        : `<div class="conn-banner warn" style="margin:0;">${escHtml(d.message)}</div>`;
     }
     function saveCurrentChannel(chId) {
       channelConfigs[chId] = readChannelFormValues(chId);

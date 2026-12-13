@@ -87,7 +87,11 @@
 5. **Subscribe** đủ 2 trường sự kiện:
    - `messages`: tin nhắn/ảnh từ khách.
    - `message_echoes`: phát hiện khi nhân viên gõ tay trả lời từ Page / Meta Business Suite / Sapo → kích hoạt **Auto-Mute 12h**.
-   - *(Lưu ý: Meta cũng hay bắn thêm sự kiện `delivery`, `read`, `reaction` — `connectors/facebook.mjs` đã đặt `isNonMessageEvent = true` để server bỏ qua sạch sẽ, không báo lỗi).*
+   - *(Lưu ý: `connectors/facebook.mjs` tự động bỏ qua `delivery`/`read`/`reaction`, tự bỏ qua **Bot Self-Echo** theo `mid` + `SAND_FB_APP_ID` để bot không tự khóa chính mình, tự tải ảnh khách gửi từ CDN Facebook về chạy Visual Search, và tự cắt đoạn tin `<= 1.900` ký tự).*
+6. **Điền vào `.env.local` (copy từ `.env.example`) và chạy test an toàn 2 lớp:**
+   - Copy `.env.example` → `.env.local`, điền `SAND_FB_PAGE_ID`, `SAND_FB_PAGE_ACCESS_TOKEN`, `SAND_FB_APP_SECRET`, `SAND_FB_VERIFY_TOKEN`, `SAND_FB_APP_ID`.
+   - Khởi động lại server, mở tab **Kết nối Kênh → Facebook Messenger** bấm **Kiểm tra cấu hình** để test Token trực tiếp với Meta Graph API (`/v21.0/me`).
+   - Khi muốn bot trả lời thật: bật `SAND_FB_LIVE_SEND=true` và điền `SAND_FB_ALLOWED_PSIDS=<PSID nick test>` để test riêng nick của shop trước; ổn định 100% mới xóa `SAND_FB_ALLOWED_PSIDS` để mở cho toàn bộ khách.
 6. Nộp **App Review** cho quyền **`pages_messaging`** (quay video minh họa luồng CSKH tự động) để bot trả lời được mọi khách hàng thật.
 
 ---

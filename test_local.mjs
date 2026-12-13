@@ -69,7 +69,6 @@ const VISUAL_URL = String(process.env.VISUAL_SEARCH_URL || 'http://127.0.0.1:345
 const VISUAL_INDEX_PATH = path.join(__dirname, 'sandoutfit_visual_embeddings.npz');
 const VISUAL_SCRIPT_PATH = path.join(__dirname, 'visual_search.py');
 const STATE_FILE = path.join(__dirname, 'bot_state_local_test.json');
-const ZALO_SIM_PATH = path.join(__dirname, 'zalo_simulator.html');
 const OMNIAI_PATH = path.join(__dirname, 'sand_omniai.html');
 const SKILL_PATH = path.join(__dirname, 'skill.md');
 const COMPANY_PATH = path.join(__dirname, 'data_company.md');
@@ -1073,10 +1072,14 @@ const server = http.createServer(async (req, res) => {
       return;
     }
   }
-  if (req.method === 'GET' && (pathname === '/' || pathname === '/zalo_simulator.html' || pathname === '/sand_omniai.html')) {
-    const targetHtml = pathname === '/zalo_simulator.html' ? ZALO_SIM_PATH : OMNIAI_PATH;
+  if (req.method === 'GET' && pathname === '/zalo_simulator.html') {
+    res.writeHead(302, { Location: '/sand_omniai.html' });
+    res.end();
+    return;
+  }
+  if (req.method === 'GET' && (pathname === '/' || pathname === '/sand_omniai.html')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(fs.readFileSync(targetHtml, 'utf8'));
+    res.end(fs.readFileSync(OMNIAI_PATH, 'utf8'));
     return;
   }
   if (req.method === 'POST' && pathname === '/api/bot/control') {

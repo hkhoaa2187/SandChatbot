@@ -1154,6 +1154,31 @@ try {
     const jExch2 = await postChat('http-ret-76d', 'mình muốn đổi size');
     assert.equal(jExch2.status, 'silent_handoff');
     console.log('[PASS] 76. Return address sends tra_do_luu_y.jpg & exchange/return -> SILENT_HANDOFF');
+
+    // 77. External video/social links (YouTube/TikTok) & custom choreography/styling burst -> single SILENT_HANDOFF
+    const rYtBurst = await fetch(`${BASE_URL}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        threadId: 'http-yt-77',
+        engine: 'mock',
+        messages: [
+          'E ơi cho c hỏi thuê đồ cổ trang TQ cho 4 nữ 1 nam',
+          'Tụi c múa bài này nè nên e phối thử giúp c mẫu nào cho hợp nha',
+          'https://youtu.be/demoVideoId123',
+          'Tụi c có cầm quạt để múa (tụi c tự trang bị quạt)'
+        ]
+      })
+    });
+    const jYtBurst = await rYtBurst.json();
+    assert.equal(jYtBurst.batchCount, 1, `Expected entire burst merged to 1 SILENT_HANDOFF, got ${jYtBurst.batchCount}`);
+    assert.equal(jYtBurst.results[0].status, 'silent_handoff');
+    assert.equal(jYtBurst.results[0].replyText, '');
+
+    const jTikTokLink = await postChat('http-yt-77b', 'mẫu giống trong clip này https://vt.tiktok.com/demo123/ có không shop');
+    assert.equal(jTikTokLink.status, 'silent_handoff');
+    assert.equal(jTikTokLink.replyText, '');
+    console.log('[PASS] 77. External video/social links & custom choreography styling -> immediate SILENT_HANDOFF');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

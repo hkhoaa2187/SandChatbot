@@ -463,6 +463,7 @@ ${preJson.top5ProductsJson || '[]'}
      * Khách đã cung cấp ngày lấy + số lượng để check kho/giữ đồ/đặt cọc.
      * Khách gửi ảnh tìm mẫu nhưng matchedCount === 0.
      * Ship tỉnh, đặt may/mua sỉ >= 10 bộ, chiết khấu đoàn, khiếu nại, phụ kiện lẻ không có giá.
+     * Khách gửi link video/mạng xã hội ngoài (YouTube, TikTok, Facebook...), nhờ phối đồ theo bài hát/clip, hoặc nhắn nội dung hoàn toàn không liên quan đến trang phục/dịch vụ của Sand Outfit (bỏ qua, im lặng nhường nhân viên).
 4. ĐỊNH DẠNG JSON ĐẦU RA BẮT BUỘC (khi bot tự trả lời):
    {
      "message": "câu tư vấn ngắn gọn thân thiện, xưng bạn, chữ thường đầu câu, tên mẫu ngắn + giá từng mẫu nếu ở RAG_TOP5, KHÔNG chèn link ảnh cdn.hstatic",
@@ -1181,9 +1182,11 @@ const __prefilterOut = items.map(item => {
       }
     };
   }
+  const hasExternalNonShopLink = /https?:\/\/(?!(?:www\.)?sandoutfit\.com\b|(?:cdn|product)\.hstatic\.net\b)[^\s]+/i.test(rawTextOnly);
+  const hasCustomStylingOrChoreo = /(?:phoi\s+thu\s+giup|phoi\s+do\s+giup|phoi\s+giup|tu\s+van\s+phoi|mua\s+bai\s+nay|nhay\s+bai\s+nay|dien\s+bai\s+nay|theo\s+bai\s+nay|theo\s+clip|theo\s+video)/i.test(normRawOnly);
   const hasExchangeOrReturnIssue = !restJson.hasUserImage && /(?:doi\s+tra|doi\s+do|doi\s+bo|doi\s+mau|doi\s+size|doi\s+cai\s+khac|hoan\s+tien|hoan\s+coc|tra\s+lai\s+do)/i.test(normRawOnly);
-  const asksReturnShippingAddress = !restJson.hasUserImage && !hasExchangeOrReturnIssue &&
-    /(?:tra\s+do|gui\s+tra|ship.*(?:qua\s+)?tra|book.*tra|mang.*(?:qua\s+)?tra|dem.*(?:qua\s+)?tra|qua\s+tra\s+do|dia\s+chi\s+tra)/i.test(normRawOnly);
+  const asksReturnShippingAddress = !restJson.hasUserImage && !hasExchangeOrReturnIssue && !hasExternalNonShopLink && !hasCustomStylingOrChoreo &&
+    /(?:\btra\s+do\b|\bgui\s+tra\b|\bship\b[^.\n]{0,40}\b(?:qua\s+)?tra\b|\bbook\b[^.\n]{0,40}\btra\b|\bmang\b[^.\n]{0,40}\b(?:qua\s+)?tra\b|\bdem\b[^.\n]{0,40}\b(?:qua\s+)?tra\b|\bqua\s+tra\s+do\b|\bdia\s+chi\s+tra\b)/i.test(normRawOnly);
   if (asksReturnShippingAddress) {
     const returnImg = String(process.env.SAND_RETURN_NOTICE_IMAGE_URL || '/assets/tra_do_luu_y.jpg').trim();
     const fastOut = JSON.stringify({
@@ -1205,7 +1208,7 @@ const __prefilterOut = items.map(item => {
       }
     };
   }
-  const hasForceHandoff = hasExchangeOrReturnIssue || hasProvincialShip || (tailorMatch && (tailorQty === null || tailorQty >= 10)) || /(?:chiết\s+khấu|khiếu\s+nại)/i.test(rawLower);
+  const hasForceHandoff = hasExternalNonShopLink || hasCustomStylingOrChoreo || hasExchangeOrReturnIssue || hasProvincialShip || (tailorMatch && (tailorQty === null || tailorQty >= 10)) || /(?:chiết\s+khấu|khiếu\s+nại)/i.test(rawLower);
   const hasQtySignal = /(?:\b\d+\s*(?:bộ|bo|cái|cai|chiếc|chiec|đôi|doi|set|cặp|cap|đồ|do|người|nguoi)\b|\b(?:so\s+luong|sl)\s*:?\s*\d+\b|\bmột\s+(?:bộ|cặp|đôi|set)\b|\bchỉ\s+1\b)/i.test(normRawOnly);
   const hasDateSignal = /(?:ngay\s*\d+|mung\s*\d+|thu\s*[2-7]|chu\s*nhat|cuoi\s*tuan|hom\s*nay|ngay\s*mai|ngay\s*mot|\bmai\b|\bmot\b|tuan\s*sau|tuan\s*toi|thang\s*\d+|\d{1,2}\s*[\/\-]\s*\d{1,2})/i.test(normRawOnly);
   const hasSizeOrMeasureSignal = /(?:\bsize\b|\b\d{1,3}\s*(?:kg|cm)\b|\b1m\d{1,2}\b|\b(?:cao|nang)\s+\d)/i.test(normRawOnly);
@@ -2404,6 +2407,17 @@ export function splitOrMergeBatchMessages(items = []) {
   if (list.length <= 1) return list.map(it => ({ ...it }));
 
   const normBatchText = (s) => stripDiacriticsForSearch(String(s || '')).toLowerCase().replace(/\s+/g, ' ').trim();
+  const hasExternalMediaOrCustomStyle = list.some((it) => {
+    const raw = String(it?.text || it?.message || '');
+    const n = normBatchText(raw);
+    return /https?:\/\/(?!(?:www\.)?sandoutfit\.com\b|(?:cdn|product)\.hstatic\.net\b)[^\s]+/i.test(raw) ||
+      /(?:phoi\s+thu\s+giup|phoi\s+do\s+giup|phoi\s+giup|tu\s+van\s+phoi|mua\s+bai\s+nay|nhay\s+bai\s+nay|dien\s+bai\s+nay|theo\s+bai\s+nay|theo\s+clip|theo\s+video)/i.test(n);
+  });
+  if (hasExternalMediaOrCustomStyle) {
+    const first = { ...list[0] };
+    first.text = list.map((it) => String(it?.text || it?.message || '').trim()).filter(Boolean).join('\n');
+    return [first];
+  }
   const hasPhraseWord = (hay, needle) => {
     if (!hay || !needle) return false;
     const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

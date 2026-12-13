@@ -1050,6 +1050,14 @@ const server = http.createServer(async (req, res) => {
   const pathname = reqUrl.pathname;
   const reqSupabase = getRequestSupabaseCfg(req);
 
+  if (req.method === 'GET' && pathname === '/assets/tra_do_luu_y.jpg') {
+    const imgPath = path.join(__dirname, 'assets', 'tra_do_luu_y.jpg');
+    if (fs.existsSync(imgPath)) {
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=3600' });
+      res.end(fs.readFileSync(imgPath));
+      return;
+    }
+  }
   if (req.method === 'GET' && (pathname === '/' || pathname === '/zalo_simulator.html' || pathname === '/sand_omniai.html')) {
     const targetHtml = pathname === '/sand_omniai.html' ? OMNIAI_PATH : ZALO_SIM_PATH;
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

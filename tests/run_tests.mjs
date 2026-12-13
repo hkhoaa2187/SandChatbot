@@ -1136,6 +1136,24 @@ try {
     const auditMd75 = fs.readFileSync(path.join(WORKSPACE, 'data_raw', 'AUDIT_TIEN_DO.md'), 'utf8');
     assert.equal(auditMd75.includes('5579902742450904541'), false, 'Old test threadId should be redacted');
     console.log('[PASS] 75. HTTP 400 on malformed JSON, Sand OmniAI debounce UI & redacted audit log');
+
+    // 76. Return shipping address image card vs exchange/return SILENT_HANDOFF
+    const rRetImg = await fetch(`${BASE_URL}/assets/tra_do_luu_y.jpg`);
+    assert.equal(rRetImg.status, 200);
+    const jRetShip = await postChat('http-ret-76a', 'E ơi bjo c ship đồ qua trả nha');
+    assert.equal(jRetShip.status, 'replied');
+    assert.equal(jRetShip.debug.fastPathType, 'RETURN_INFO_CARD');
+    assert.deepEqual(jRetShip.imageUrls, ['/assets/tra_do_luu_y.jpg']);
+
+    const jRetAddr = await postChat('http-ret-76b', 'cho mình xin địa chỉ mang đồ qua trả');
+    assert.equal(jRetAddr.status, 'replied');
+    assert.deepEqual(jRetAddr.imageUrls, ['/assets/tra_do_luu_y.jpg']);
+
+    const jExch1 = await postChat('http-ret-76c', 'shop ơi cho mình đổi trả bộ hôm qua với');
+    assert.equal(jExch1.status, 'silent_handoff');
+    const jExch2 = await postChat('http-ret-76d', 'mình muốn đổi size');
+    assert.equal(jExch2.status, 'silent_handoff');
+    console.log('[PASS] 76. Return address sends tra_do_luu_y.jpg & exchange/return -> SILENT_HANDOFF');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

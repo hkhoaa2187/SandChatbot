@@ -341,9 +341,10 @@ export function parseAndSanitizeReply({ rawReply, preJson = {}, threadId = '', m
     return s.replace(/ /g, '%20');
   }
 
-  const allowedImgs = new Set(
-    (preJson.topProducts || []).flatMap(p => [...(Array.isArray(p.imgs) ? p.imgs : []), p.full_img]).map(normalizeImageUrl).filter(Boolean)
-  );
+  const allowedImgs = new Set([
+    ...(preJson.topProducts || []).flatMap(p => [...(Array.isArray(p.imgs) ? p.imgs : []), p.full_img]),
+    ...(Array.isArray(preJson.policyImageUrls) ? preJson.policyImageUrls : [])
+  ].map(normalizeImageUrl).filter(Boolean));
 
   let messageText = raw;
   let imageUrls = [];
@@ -1180,7 +1181,31 @@ const __prefilterOut = items.map(item => {
       }
     };
   }
-  const hasForceHandoff = hasProvincialShip || (tailorMatch && (tailorQty === null || tailorQty >= 10)) || /(?:chiết\s+khấu|khiếu\s+nại)/i.test(rawLower);
+  const hasExchangeOrReturnIssue = !restJson.hasUserImage && /(?:doi\s+tra|doi\s+do|doi\s+bo|doi\s+mau|doi\s+size|doi\s+cai\s+khac|hoan\s+tien|hoan\s+coc|tra\s+lai\s+do)/i.test(normRawOnly);
+  const asksReturnShippingAddress = !restJson.hasUserImage && !hasExchangeOrReturnIssue &&
+    /(?:tra\s+do|gui\s+tra|ship.*(?:qua\s+)?tra|book.*tra|mang.*(?:qua\s+)?tra|dem.*(?:qua\s+)?tra|qua\s+tra\s+do|dia\s+chi\s+tra)/i.test(normRawOnly);
+  if (asksReturnShippingAddress) {
+    const returnImg = String(process.env.SAND_RETURN_NOTICE_IMAGE_URL || '/assets/tra_do_luu_y.jpg').trim();
+    const fastOut = JSON.stringify({
+      message: 'dạ shop gửi mình thông tin nhận trả đồ nha ạ (bạn ghi tên + ngày thuê + sđt bỏ vào túi đồ giúp shop để tránh nhầm lẫn nhé)',
+      image_urls: [returnImg]
+    });
+    return {
+      json: {
+        ...restJson,
+        fastPathReply: true,
+        fastPathType: 'RETURN_INFO_CARD',
+        fastPathOutput: fastOut,
+        output: fastOut,
+        queryMode: 'POLICY_OR_CHAT',
+        policyImageUrls: [returnImg],
+        matchedCount: 0,
+        topProducts: [],
+        top5Products: []
+      }
+    };
+  }
+  const hasForceHandoff = hasExchangeOrReturnIssue || hasProvincialShip || (tailorMatch && (tailorQty === null || tailorQty >= 10)) || /(?:chiết\s+khấu|khiếu\s+nại)/i.test(rawLower);
   const hasQtySignal = /(?:\b\d+\s*(?:bộ|bo|cái|cai|chiếc|chiec|đôi|doi|set|cặp|cap|đồ|do|người|nguoi)\b|\b(?:so\s+luong|sl)\s*:?\s*\d+\b|\bmột\s+(?:bộ|cặp|đôi|set)\b|\bchỉ\s+1\b)/i.test(normRawOnly);
   const hasDateSignal = /(?:ngay\s*\d+|mung\s*\d+|thu\s*[2-7]|chu\s*nhat|cuoi\s*tuan|hom\s*nay|ngay\s*mai|ngay\s*mot|\bmai\b|\bmot\b|tuan\s*sau|tuan\s*toi|thang\s*\d+|\d{1,2}\s*[\/\-]\s*\d{1,2})/i.test(normRawOnly);
   const hasSizeOrMeasureSignal = /(?:\bsize\b|\b\d{1,3}\s*(?:kg|cm)\b|\b1m\d{1,2}\b|\b(?:cao|nang)\s+\d)/i.test(normRawOnly);

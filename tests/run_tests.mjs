@@ -1317,7 +1317,7 @@ try {
 
     // 83. Mandatory anti-fabrication prompt & staff-group training-case reporting
     const sysPrompt83 = buildAgentSystemPrompt({ queryMode: 'POLICY_OR_CHAT' }, {});
-    assert.ok(sysPrompt83.includes('NGHIÊM CẤM BỊA NỘI DUNG') && sysPrompt83.includes('BẤT KỲ CASE NÀO KHÔNG THỂ LÀM ĐƯỢC'), 'System prompt must enforce anti-fabrication & mandatory SILENT_HANDOFF');
+    assert.ok(sysPrompt83.includes('NGHIÊM CẤM BỊA NỘI DUNG') && sysPrompt83.includes('KHÔNG THỂ LÀM ĐƯỢC'), 'System prompt must enforce anti-fabrication & mandatory SILENT_HANDOFF');
     const notice83 = buildStaffNotice({
       threadId: 'cust_83',
       senderName: 'Khách 83',
@@ -1333,6 +1333,16 @@ try {
     assert.equal(notice83.reason, 'FORCE_HANDOFF');
     assert.ok(notice83.staffMessage.includes('FORCE_HANDOFF') && notice83.staffMessage.includes('train lại sau'));
     console.log('[PASS] 83. Mandatory anti-fabrication prompt & staff-group training-case notice verified');
+
+    // 84. "Dạ bộ số 2 giá sao shop" picks sample #2 cleanly & prompt exempts simple greetings ("dạ shop ơi") from SILENT_HANDOFF
+    const jArmyList = await postChat('army-pick-84', 'Dạ mình cần xem đồ bộ đội nam ạ');
+    assert.equal(jArmyList.status, 'replied');
+    const jArmyPick2 = await postChat('army-pick-84', 'Dạ bộ số 2 giá sao shop');
+    assert.equal(jArmyPick2.status, 'replied');
+    assert.equal(jArmyPick2.debug.fastPathType, 'PICK_TOPK');
+    assert.ok(jArmyPick2.replyText.includes('100k'), `Expected sample #2 price 100k, got: ${jArmyPick2.replyText}`);
+    assert.ok(sysPrompt83.includes('NGOẠI TRỪ câu chào hỏi/gọi shop'), 'Prompt must exempt simple greetings like "dạ shop ơi" from SILENT_HANDOFF');
+    console.log('[PASS] 84. "Dạ bộ số 2 giá sao shop" -> PICK_INDEX sample #2 & greeting exemption verified');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

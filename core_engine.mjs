@@ -463,9 +463,9 @@ ${preJson.top5ProductsJson || '[]'}
      Kèm lời mời: "ưng mẫu nào nhắn số 1-4 em gửi link chi tiết${preJson.hasMore ? ', hoặc nhắn xem thêm để xem tiếp nha' : ' nha'}"${(channelPolicy?.allowExternalLinks !== false && preJson.browseUrl) ? '\nXem thêm toàn bộ mẫu tại: ' + preJson.browseUrl : ''}. KHÔNG bao giờ đặt dấu ngoặc đơn () hay dấu phẩy/chấm sát ngay sau URL (luôn chừa khoảng trắng hoặc xuống dòng sau link). Đặt 4 ảnh thật (full_img) vào "image_urls". TUYỆT ĐỐI không in mã SKU hay chuỗi giá dài dòng.
    - Nếu queryMode === "SPECIFIC_EXACT": Báo giá thuê (gp) ngắn gọn — lưu ý "(set XXXk)" là TỔNG GIÁ THUÊ CẢ SET (tuyệt đối không nói là giá mua), và nếu có chuỗi các món trong g thì báo đúng giá thuê từng món trong g (nếu khách hỏi mua lẻ thì nhắc mua đứt nhận may đo từ 10 bộ trở lên ạ), kèm full_url và 1–2 full_img thật vào "image_urls".
    - Nếu queryMode === "NO_EXACT_MATCH": Báo trung thực là hiện chưa thấy mẫu khớp đúng tiêu chí màu/tầm giá đó, mời khách xem thêm danh mục tại browseUrl (nếu có) hoặc nới nhẹ màu sắc/tầm giá; để "image_urls": [].
-   - Nếu queryMode === "POLICY_OR_CHAT": Trả lời chính sách từ data_company.md, để "image_urls": [].
+   - Nếu queryMode === "POLICY_OR_CHAT": Trả lời chính sách từ data_company.md, hoặc chào lại thân thiện + hỏi khách đang tìm trang phục gì nếu khách chỉ chào/gọi shop (vd: "hello", "alo", "shop ơi", "dạ shop ơi", "cảm ơn"). Để "image_urls": [].
 3. BÀN GIAO NHÂN VIÊN (SILENT_HANDOFF — LỆNH BẮT BUỘC):
-   - BẤT KỲ CASE NÀO KHÔNG THỂ LÀM ĐƯỢC, KHÔNG CHẮC CHẮN 100%, HOẶC THIẾU DỮ LIỆU ĐỂ TRẢ LỜI CHÍNH XÁC: BẮT BUỘC trả về DUY NHẤT chuỗi SILENT_HANDOFF (không bọc JSON, không tự bịa câu trả lời) để chuyển ngay cho nhân viên và hệ thống tự động báo về group nhân viên để train lại sau.
+   - BẤT KỲ CASE YÊU CẦU CỤ THỂ NÀO KHÔNG THỂ LÀM ĐƯỢC, KHÔNG CHẮC CHẮN 100%, HOẶC THIẾU DỮ LIỆU ĐỂ TRẢ LỜI CHÍNH XÁC: BẮT BUỘC trả về DUY NHẤT chuỗi SILENT_HANDOFF (không bọc JSON, không tự bịa câu trả lời) để chuyển ngay cho nhân viên và hệ thống tự động báo về group nhân viên để train lại sau. (NGOẠI TRỪ câu chào hỏi/gọi shop/cảm ơn đơn giản như "shop ơi", "dạ shop ơi", "hello", "alo" — luôn chào lại thân thiện và hỏi khách tìm đồ gì).
    - Cụ thể các trường hợp bắt buộc trả về DUY NHẤT chuỗi SILENT_HANDOFF:
      * Khách đã cung cấp ngày lấy + số lượng để check kho/giữ đồ/đặt cọc.
      * Khách hỏi thêm ảnh thật, góc chụp khác, cận cảnh của mẫu đang xem hoặc hỏi chi tiết/size/độ tuổi cụ thể của mẫu mà dữ liệu không ghi rõ.
@@ -1350,7 +1350,7 @@ const __prefilterOut = items.map(item => {
   const savedSession = getSessionTopK(threadId, restJson.savedMemory);
   const savedTopK = savedSession?.items || [];
   let pickIdx = -1;
-  const numPickMatch = !restJson.hasUserImage && normRawOnly.match(/^(?:(?:chon|lay|xem|hoi|gui)\s+)?(?:so|mau|cai|bo|san pham|sp|tam)?\s*([1-9])\s*(?:nha|nhe|a|di|nao|giup|voi)?$/i);
+  const numPickMatch = !restJson.hasUserImage && normRawOnly.match(/^(?:(?:da|vang|cho\s+(?:minh|em|toi)\s+hoi)\s+)?(?:(?:chon|lay|xem|hoi|gui)\s+)?(?:(?:so|mau|cai|bo|set|san pham|sp|tam)(?:\s+so)?)?\s*([1-9])(?:\s+(?:gia\s+(?:sao|bao\s+nhieu|the\s+nao|thue)|bao\s+nhieu(?:\s+tien)?|nhieu\s+tien))?(?:\s+(?:nha|nhe|a|di|nao|giup|voi|shop|vay|ak))*$/i);
   if (numPickMatch) {
     pickIdx = parseInt(numPickMatch[1], 10) - 1;
   } else if (!restJson.hasUserImage && savedTopK.length > 0) {

@@ -115,19 +115,13 @@ function generateMockAiOutput(userText, preJson, { hasUserImage, mockPhotoType, 
 
   if (hasUserImage) {
     if (visionIsOutfit === false) {
-      return JSON.stringify({
-        message: 'dạ hình này em thấy chưa phải ảnh trang phục ạ, bạn gửi giúp em ảnh mẫu đồ hoặc nhắn tên/màu đồ bạn cần tìm nha',
-        image_urls: []
-      });
+      return 'SILENT_HANDOFF';
     }
-    if (mockPhotoType === 'external' || (visionIsSandOutfit === false && !preJson.matchedCount)) {
+    if (mockPhotoType === 'external' || mockPhotoType === 'non_outfit' || mockPhotoType === 'low_similarity' || (visionIsSandOutfit === false && !preJson.matchedCount)) {
       return 'SILENT_HANDOFF';
     }
     if (!preJson.matchedCount) {
-      return JSON.stringify({
-        message: 'dạ ảnh này em chưa tìm thấy mẫu khớp chính xác trong kho ạ, bạn gửi ảnh rõ đồ hơn hoặc nhắn tên/màu trang phục bạn cần tìm nha',
-        image_urls: []
-      });
+      return 'SILENT_HANDOFF';
     }
   }
 
@@ -558,6 +552,22 @@ async function handleTurn(payload) {
   const apiKey = requestedEngine === 'gemini' ? String(payload.apiKey || ENV_GEMINI_KEY || '').trim() : '';
   const model = String(payload.model || ENV_GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
 
+  // 0. Kiểm tra công tắc Dừng toàn bộ Bot khẩn cấp (Global Pause)
+  if (!isSelf && staticStore.globalBotPaused) {
+    return {
+      status: 'blocked_global_pause',
+      channel,
+      pageLabel,
+      replyText: '',
+      imageUrls: [],
+      topKButtons: [],
+      outboundPayload: null,
+      staffNotice: null,
+      state: { ...readStateSafe(), globalBotPaused: true },
+      debug: { gate: 'BLOCKED (Đang bật Dừng toàn bộ Bot khẩn cấp)', channel }
+    };
+  }
+
   // 1. Kiểm tra Mute & Lệnh /bot on + Chống Echo (thuần Node.js)
   const gate = checkMuteAndEcho(
     { threadId, text: rawUserText, hasUserImage, isSelf },
@@ -593,7 +603,7 @@ async function handleTurn(payload) {
   let visualSearchInfo = null;
 
   if (imageBase64) {
-    const shouldRunVs = (requestedEngine !== 'mock' || mockPhotoType !== 'external');
+    const shouldRunVs = (requestedEngine !== 'mock' || (mockPhotoType !== 'external' && mockPhotoType !== 'non_outfit' && mockPhotoType !== 'low_similarity'));
     const [visRes, vsRes] = await Promise.all([
       (requestedEngine === 'gemini' && apiKey)
         ? callGeminiVision({
@@ -634,10 +644,15 @@ async function handleTurn(payload) {
         chatInputForFlow = (rawUserText ? rawUserText + '\n' : '') + `[Khách gửi ảnh | Lỗi phân tích Vision: ${visionError}]`;
       }
     } else {
-      visionIsOutfit = !vs?.is_likely_non_outfit;
+      visionIsOutfit = mockPhotoType === 'non_outfit' ? false : !vs?.is_likely_non_outfit;
+      if (mockPhotoType === 'low_similarity') {
+        vs = { ok: true, confidence: 'low', is_likely_non_outfit: false, results: [] };
+      }
       visionSummary = visionIsOutfit
-        ? (visionIsSandOutfit ? 'Ảnh mẫu studio Sand Outfit (mô phỏng)' : 'Ảnh sản phẩm bên ngoài (mô phỏng)')
-        : 'Ảnh không phải trang phục (UI/screenshot)';
+        ? (mockPhotoType === 'low_similarity'
+            ? 'Ảnh trang phục độ giống với kho quá thấp (mô phỏng)'
+            : (visionIsSandOutfit ? 'Ảnh mẫu studio Sand Outfit (mô phỏng)' : 'Ảnh sản phẩm bên ngoài (mô phỏng)'))
+        : 'Ảnh không phải trang phục (hóa đơn / bill / giấy tờ)';
       visionResult = { is_outfit: visionIsOutfit, is_sand_outfit: visionIsSandOutfit && visionIsOutfit, summary: visionSummary };
       chatInputForFlow = (rawUserText ? rawUserText + '\n' : '') +
         `[Khách gửi ảnh | Trang phục: ${visionIsOutfit ? 'CÓ' : 'KHÔNG'} | Ảnh Sand Outfit: ${visionIsSandOutfit ? 'CÓ' : 'KHÔNG'} | Mô tả: ${visionSummary}]`;
@@ -761,7 +776,7 @@ async function handleTurn(payload) {
   }
 
   // Fallback nhẹ cho nhánh Visual Search chế độ Gemini nếu không chạy qua Pre-filter merge nhưng offline/mock không có kết quả
-  if (preJson.fastPathType === 'NON_OUTFIT_IMAGE') simulatorMetrics.nonOutfitBlocked += 1;
+  if (preJson.fastPathType === 'NON_OUTFIT_IMAGE' || preJson.fastPathType === 'NON_OUTFIT_IMAGE_HANDOFF') simulatorMetrics.nonOutfitBlocked += 1;
   if (preJson.fastPathType === 'VISUAL_VECTOR_EXACT') simulatorMetrics.visualExact += 1;
   if (preJson.fastPathReply) simulatorMetrics.fastPath += 1;
 
@@ -1059,9 +1074,39 @@ const server = http.createServer(async (req, res) => {
     }
   }
   if (req.method === 'GET' && (pathname === '/' || pathname === '/zalo_simulator.html' || pathname === '/sand_omniai.html')) {
-    const targetHtml = pathname === '/sand_omniai.html' ? OMNIAI_PATH : ZALO_SIM_PATH;
+    const targetHtml = pathname === '/zalo_simulator.html' ? ZALO_SIM_PATH : OMNIAI_PATH;
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(fs.readFileSync(targetHtml, 'utf8'));
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/api/bot/control') {
+    try {
+      const raw = await readRawBody(req);
+      const parsed = JSON.parse(raw || '{}');
+      const action = String(parsed.action || '').trim().toLowerCase();
+      const tid = String(parsed.threadId || '').trim();
+      if (action === 'pause_all') {
+        staticStore.globalBotPaused = true;
+      } else if (action === 'resume_all') {
+        staticStore.globalBotPaused = false;
+      } else if (action === 'mute_thread' && tid) {
+        checkMuteAndEcho({ threadId: tid, text: '/bot off', isSelf: true }, { stateFile: STATE_FILE, staticStore });
+      } else if (action === 'unmute_thread' && tid) {
+        checkMuteAndEcho({ threadId: tid, text: '/bot on', isSelf: true }, { stateFile: STATE_FILE, staticStore });
+      } else {
+        sendJson(res, 400, { ok: false, error: 'Action không hợp lệ (pause_all | resume_all | mute_thread | unmute_thread).' });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        action,
+        threadId: tid || null,
+        globalBotPaused: Boolean(staticStore.globalBotPaused),
+        state: readStateSafe()
+      });
+    } catch (err) {
+      sendJson(res, 400, { ok: false, error: err.message });
+    }
     return;
   }
   if (req.method === 'GET' && pathname === '/api/info') {
@@ -1076,6 +1121,7 @@ const server = http.createServer(async (req, res) => {
       defaultModel: ENV_GEMINI_MODEL,
       architecture: 'Sand OmniAI (Pure Node.js, Zero n8n)',
       noN8n: true,
+      globalBotPaused: Boolean(staticStore.globalBotPaused),
       simulatorOnly: true,
       channelsCount: PLATFORM_LIST.length,
       metrics: simulatorMetrics,

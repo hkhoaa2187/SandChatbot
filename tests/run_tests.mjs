@@ -1179,6 +1179,68 @@ try {
     assert.equal(jTikTokLink.status, 'silent_handoff');
     assert.equal(jTikTokLink.replyText, '');
     console.log('[PASS] 77. External video/social links & custom choreography styling -> immediate SILENT_HANDOFF');
+
+    // 78. Non-outfit image (invoice/receipt/bill) -> immediate SILENT_HANDOFF (bot off & hand off to staff)
+    const jNonOutfit = await postChat('http-non-outfit-78', '', {
+      imageBase64: 'AAAA',
+      imageMimeType: 'image/jpeg',
+      mockPhotoType: 'non_outfit'
+    });
+    assert.equal(jNonOutfit.status, 'silent_handoff');
+    assert.equal(jNonOutfit.replyText, '');
+    assert.ok(Boolean(jNonOutfit.staffNotice), 'Non-outfit image must notify staff');
+    const jAfterNonOutfit = await postChat('http-non-outfit-78', 'alo shop xem bill giúp em');
+    assert.equal(jAfterNonOutfit.status, 'blocked_muted', 'Thread must stay bot-off after non-outfit handoff');
+    console.log('[PASS] 78. Non-outfit image (invoice/bill) -> immediate SILENT_HANDOFF & bot muted');
+
+    // 79. Low-similarity costume image -> immediate SILENT_HANDOFF (bot off & hand off to staff)
+    const jLowSim = await postChat('http-lowsim-79', 'mẫu này bên shop có không', {
+      imageBase64: 'AAAA',
+      imageMimeType: 'image/jpeg',
+      mockPhotoType: 'low_similarity'
+    });
+    assert.equal(jLowSim.status, 'silent_handoff');
+    assert.equal(jLowSim.replyText, '');
+    assert.ok(Boolean(jLowSim.staffNotice), 'Low-similarity costume image must notify staff');
+    console.log('[PASS] 79. Low-similarity costume image -> immediate SILENT_HANDOFF & bot muted');
+
+    // 80. Urgent Bot Control API (pause_all / resume_all / mute_thread / unmute_thread) & Sand OmniAI urgent UI
+    const rPause = await fetch(`${BASE_URL}/api/bot/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'pause_all' })
+    });
+    assert.equal((await rPause.json()).globalBotPaused, true);
+    const jPaused = await postChat('http-pause-80', 'địa chỉ shop ở đâu');
+    assert.equal(jPaused.status, 'blocked_global_pause');
+
+    const rResume = await fetch(`${BASE_URL}/api/bot/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'resume_all' })
+    });
+    assert.equal((await rResume.json()).globalBotPaused, false);
+    const jResumed = await postChat('http-pause-80', 'địa chỉ shop ở đâu');
+    assert.equal(jResumed.status, 'replied');
+
+    await fetch(`${BASE_URL}/api/bot/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'mute_thread', threadId: 'http-pause-80' })
+    });
+    assert.equal((await postChat('http-pause-80', 'alo')).status, 'blocked_muted');
+    await fetch(`${BASE_URL}/api/bot/control`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'unmute_thread', threadId: 'http-pause-80' })
+    });
+    assert.equal((await postChat('http-pause-80', 'địa chỉ shop ở đâu')).status, 'replied');
+
+    const omni80 = fs.readFileSync(path.join(WORKSPACE, 'sand_omniai.html'), 'utf8');
+    for (const uiId of ['globalPauseBtn', 'waitingTopBtn', 'handoffToast', 'qTabWait', 'headBotToggleBtn', 'staffTakeoverBanner']) {
+      assert.ok(omni80.includes(uiId), `Missing urgent/visual alert UI element: ${uiId}`);
+    }
+    console.log('[PASS] 80. Urgent Bot Control API & Sand OmniAI visual staff-alert UI verified');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

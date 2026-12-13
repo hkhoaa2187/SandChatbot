@@ -12,7 +12,7 @@ const __dirname = path.dirname(__filename);
 export const DEFAULT_STATE_FILE = path.join(__dirname, 'bot_state_local_test.json');
 export const defaultStaticStore = { mutedThreads: {}, queues: {}, recentBotReplies: {}, lastTopK: {}, pendingHandoff: {} };
 
-export const VISION_PROMPT = "Phân tích ảnh khách gửi và trả về DUY NHẤT 1 JSON hợp lệ (không giải thích):\n{\"is_outfit\": true/false, \"image_type\": \"costume|chat_screenshot|meme_or_text|other\", \"is_sand_outfit\": true/false, \"sku\": \"mã SP nếu thấy hoặc rỗng\", \"type\": \"1 loại trang phục chính (phân biệt rõ: áo tứ thân / yếm váy đụp, áo bà ba, áo dài, việt phục/nhật bình, cổ trang/hán phục, dân tộc, hay váy múa hiện đại)\", \"color\": \"1 màu chủ đạo của trang phục\", \"material\": \"chất liệu nếu rõ hoặc rỗng\", \"gender\": \"nữ|nam|trẻ em\", \"summary\": \"mô tả 1 câu\"}\nQUY TẮC BẮT BUỘC:\n- is_outfit = false nếu ảnh là chụp màn hình tin nhắn (Zalo/Messenger), văn bản, meme, ảnh phong cảnh, đồ ăn hoặc KHÔNG có trang phục/đạo cụ.\n- Nếu ảnh mặc áo yếm/cánh tiên/tứ thân phối váy đụp hoặc mấn đội đầu kiểu truyền thống Việt Nam, ghi type là \"áo tứ thân\" hoặc \"yếm\", KHÔNG gọi nhầm thành \"váy múa\".\n- is_sand_outfit = true chỉ khi is_outfit = true VÀ có logo 'SAND', 'Trang Phục Biểu Diễn SAND', nền studio xám/trắng xám Sand Outfit hoặc 'sandoutfit.com'.";
+export const VISION_PROMPT = "Phân tích ảnh khách gửi và trả về DUY NHẤT 1 JSON hợp lệ (không giải thích):\n{\"is_outfit\": true/false, \"image_type\": \"costume|invoice_or_bill|chat_screenshot|meme_or_text|other\", \"is_sand_outfit\": true/false, \"sku\": \"mã SP nếu thấy hoặc rỗng\", \"type\": \"1 loại trang phục chính (phân biệt rõ: áo tứ thân / yếm váy đụp, áo bà ba, áo dài, việt phục/nhật bình, cổ trang/hán phục, dân tộc, hay váy múa hiện đại)\", \"color\": \"1 màu chủ đạo của trang phục\", \"material\": \"chất liệu nếu rõ hoặc rỗng\", \"gender\": \"nữ|nam|trẻ em\", \"summary\": \"mô tả 1 câu\"}\nQUY TẮC BẮT BUỘC:\n- is_outfit = false nếu ảnh là hóa đơn, thỏa thuận thuê, bill chuyển khoản, CCCD/giấy tờ, chụp màn hình tin nhắn (Zalo/Messenger), văn bản, meme, ảnh phong cảnh, đồ ăn hoặc KHÔNG có trang phục/đạo cụ.\n- Nếu ảnh mặc áo yếm/cánh tiên/tứ thân phối váy đụp hoặc mấn đội đầu kiểu truyền thống Việt Nam, ghi type là \"áo tứ thân\" hoặc \"yếm\", KHÔNG gọi nhầm thành \"váy múa\".\n- is_sand_outfit = true chỉ khi is_outfit = true VÀ có logo 'SAND', 'Trang Phục Biểu Diễn SAND', nền studio xám/trắng xám Sand Outfit hoặc 'sandoutfit.com'.";
 
 export function stripDiacriticsForSearch(s) {
   return String(s || '')
@@ -1134,20 +1134,18 @@ const __prefilterOut = items.map(item => {
   const rawLower = rawTextOnly.toLowerCase();
   const normRawOnly = normVi(rawTextOnly);
 
-  // === NON-OUTFIT GATE (Chặn ảnh xạo: screenshot chat, meme, hóa đơn, không phải trang phục) ===
+  // === NON-OUTFIT GATE (Ảnh hóa đơn, thỏa thuận thuê, bill CK, CCCD, screenshot chat, không phải trang phục -> SILENT_HANDOFF cho nhân viên) ===
   if (restJson.hasUserImage && (restJson.visionIsOutfit === false || restJson.visualSearchRes?.is_likely_non_outfit === true)) {
-    const fastOut = JSON.stringify({
-      message: 'dạ hình này em thấy chưa phải ảnh trang phục ạ, bạn gửi giúp em ảnh mẫu đồ hoặc nhắn tên/màu đồ bạn cần tìm nha',
-      image_urls: []
-    });
+    setPendingHandoff(threadId, null);
     return {
       json: {
         ...restJson,
         fastPathReply: true,
-        fastPathType: 'NON_OUTFIT_IMAGE',
-        fastPathOutput: fastOut,
-        output: fastOut,
-        queryMode: 'NON_OUTFIT_IMAGE',
+        fastPathType: 'NON_OUTFIT_IMAGE_HANDOFF',
+        fastPathOutput: 'SILENT_HANDOFF',
+        output: 'SILENT_HANDOFF',
+        queryMode: 'SILENT_HANDOFF',
+        handoffReason: 'Ảnh khách gửi không phải trang phục (hóa đơn / bill / giấy tờ / ảnh ngoài lề)',
         matchedCount: 0,
         topProducts: [],
         top5Products: []
@@ -2224,7 +2222,44 @@ const __prefilterOut = items.map(item => {
         if (s.u && !seenU.has(s.u) && merged.length < 24) { seenU.add(s.u); merged.push(s); }
       }
       scored = merged;
+    } else if (vsRes.confidence === 'low' || vsRes.confidence === 'none') {
+      // Visual similarity too low -> do not guess wrong outfits; immediately bot off & hand off to staff
+      const hasStrongTextOrSku = detectedSkus.length > 0 || (detectedTypes.length > 0 && scored.length >= 2);
+      if (!hasStrongTextOrSku) {
+        setPendingHandoff(threadId, null);
+        return {
+          json: {
+            ...restJson,
+            fastPathReply: true,
+            fastPathType: 'LOW_VISUAL_SIMILARITY_HANDOFF',
+            fastPathOutput: 'SILENT_HANDOFF',
+            output: 'SILENT_HANDOFF',
+            queryMode: 'SILENT_HANDOFF',
+            handoffReason: 'Ảnh trang phục có độ giống với kho quá thấp / chưa có mẫu khớp rõ',
+            matchedCount: 0,
+            topProducts: [],
+            top5Products: []
+          }
+        };
+      }
     }
+  } else if (restJson.hasUserImage && scored.length === 0) {
+    // Customer sent an image with zero matching items in catalog -> bot off & hand off to staff
+    setPendingHandoff(threadId, null);
+    return {
+      json: {
+        ...restJson,
+        fastPathReply: true,
+        fastPathType: 'IMAGE_NO_MATCH_HANDOFF',
+        fastPathOutput: 'SILENT_HANDOFF',
+        output: 'SILENT_HANDOFF',
+        queryMode: 'SILENT_HANDOFF',
+        handoffReason: 'Không tìm thấy mẫu trang phục khớp ảnh trong kho',
+        matchedCount: 0,
+        topProducts: [],
+        top5Products: []
+      }
+    };
   }
 
   const diversified = diversifyTop(scored, 60);

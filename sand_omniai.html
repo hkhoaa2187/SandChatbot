@@ -391,6 +391,54 @@
     }
     .lightbox.open { display: flex; }
     .lightbox img { max-width: 92vw; max-height: 92vh; border-radius: 8px; }
+
+    /* Urgent Bot Controls & Staff-Waiting Visual Alerts */
+    .urgent-btn {
+      padding: 6px 11px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
+      border: 1px solid rgba(239,68,68,.55); background: rgba(239,68,68,.18); color: #FCA5A5;
+      display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; transition: .15s;
+    }
+    .urgent-btn:hover { background: rgba(239,68,68,.32); color: #fff; }
+    .urgent-btn.paused { background: #DC2626; color: #fff; border-color: #FCA5A5; box-shadow: 0 0 0 2px rgba(239,68,68,.35); }
+    .waiting-top-btn {
+      padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
+      border: 1px solid #F59E0B; background: rgba(245,158,11,.18); color: #FDE68A;
+      display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    }
+    .waiting-top-btn.has-waiting { background: #EF4444; border-color: #FCA5A5; color: #fff; }
+    .queue-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+    .q-tab {
+      border: 1px solid var(--border); background: #F8FAFC; color: #475569;
+      padding: 6px 4px; border-radius: 7px; font-size: 11px; font-weight: 700; cursor: pointer; text-align: center;
+    }
+    .q-tab.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+    .q-tab.waiting.active { background: #DC2626; border-color: #DC2626; color: #fff; }
+    .q-tab.waiting.alert { border-color: #FCA5A5; color: #DC2626; background: #FEF2F2; }
+    .conv-item.needs-staff { background: #FFF5F5; border-left: 3px solid #DC2626; }
+    .conv-item.needs-staff.active { background: #FEE2E2; }
+    .wait-badge {
+      font-size: 9.5px; font-weight: 800; padding: 1px 5px; border-radius: 4px;
+      background: #DC2626; color: #fff; letter-spacing: .2px; white-space: nowrap;
+    }
+    .inline-bot-btn {
+      border: 1px solid var(--border); background: #fff; color: #334155; font-size: 10.5px; font-weight: 700;
+      padding: 3px 6px; border-radius: 5px; cursor: pointer; white-space: nowrap;
+    }
+    .inline-bot-btn.stop { border-color: #FECACA; color: #DC2626; background: #FEF2F2; }
+    .inline-bot-btn.start { border-color: #A7F3D0; color: #059669; background: #ECFDF5; }
+    .staff-takeover-banner {
+      display: none; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 14px; background: #FEF2F2; border-bottom: 1px solid #FECACA; color: #991B1B; font-size: 12.5px; font-weight: 600;
+    }
+    .staff-takeover-banner.show { display: flex; }
+    .handoff-toast {
+      position: fixed; right: 18px; top: 64px; z-index: 250; max-width: 390px;
+      background: #1E293B; color: #fff; border-left: 4px solid #EF4444; border-radius: 10px;
+      padding: 12px 14px; box-shadow: 0 14px 36px rgba(15,23,42,.35); display: none; flex-direction: column; gap: 8px;
+    }
+    .handoff-toast.show { display: flex; }
+    details.tech-details summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted); list-style: none; }
+    details.tech-details[open] summary { margin-bottom: 8px; color: var(--text); }
   </style>
 </head>
 <body>
@@ -419,7 +467,13 @@
     </div>
 
     <div class="topbar-right">
-      <span class="sim-pill" title="Không dùng n8n — không gửi tin ra khách thật">🔒 Pure Node • Không n8n</span>
+      <button class="waiting-top-btn" id="waitingTopBtn" onclick="jumpToWaitingQueue()" title="Xem ngay các hội thoại đã chuyển quyền chờ nhân viên trả lời">
+        🔔 Chờ NV rep: <span id="waitingTopCount">0</span>
+      </button>
+      <button class="urgent-btn" id="globalPauseBtn" onclick="toggleGlobalBotPause()" title="Nút khẩn cấp: Dừng hoặc mở lại toàn bộ Bot trên mọi kênh ngay lập tức">
+        ⏸️ Dừng tất cả Bot
+      </button>
+      <button class="engine-pill" id="soundToggleBtn" onclick="toggleSoundAlert()" title="Bật/tắt âm báo khi có khách chuyển cho nhân viên">🔔 Âm báo: Bật</button>
       <button class="engine-pill" id="enginePill" onclick="switchTab('ai')">Offline RAG</button>
 
       <!-- Sapo "Chọn trang hiển thị" Dropdown -->
@@ -456,6 +510,11 @@
       <!-- Left sidebar -->
       <aside class="conv-left">
         <div class="conv-left-top">
+          <div class="queue-tabs">
+            <button type="button" class="q-tab active" id="qTabAll" onclick="setQueueFilter('all')">Tất cả (<span id="qCntAll">0</span>)</button>
+            <button type="button" class="q-tab waiting" id="qTabWait" onclick="setQueueFilter('waiting')">🔔 Chờ NV (<span id="qCntWait">0</span>)</button>
+            <button type="button" class="q-tab" id="qTabBot" onclick="setQueueFilter('bot')">🤖 Bot bật (<span id="qCntBot">0</span>)</button>
+          </div>
           <div class="search-row">
             <input id="convSearchInput" placeholder="Tìm tên khách, tin nhắn..." oninput="renderSidebar()" />
             <select id="labelFilterSelect" onchange="renderSidebar()">
@@ -494,9 +553,13 @@
           </div>
           <div class="chat-head-right">
             <span class="bot-pill on" id="botStatusPill">● Bot đang mở</span>
-            <button class="btn-xs" onclick="simulateStaff('/bot on')">Bật lại /bot on</button>
-            <button class="btn-xs" onclick="simulateStaff('/bot off')">Tạm tắt /bot off</button>
+            <button class="btn-md danger" id="headBotToggleBtn" onclick="toggleActiveThreadBot()">⏸️ Dừng Bot (NV trực)</button>
           </div>
+        </div>
+
+        <div class="staff-takeover-banner" id="staffTakeoverBanner">
+          <span id="staffTakeoverText">🔔 Hội thoại này đã chuyển quyền cho Nhân viên trực — Bot đang TẮT.</span>
+          <button class="btn-xs primary" onclick="toggleThreadBot(activeId, false)">▶️ Mở lại Bot ngay</button>
         </div>
 
         <div class="chat-stream" id="chatStream"></div>
@@ -525,6 +588,8 @@
             <span style="font-size:12px;flex:1;">Ảnh đính kèm đã sẵn sàng gửi (hỗ trợ dán Ctrl+V)</span>
             <select id="mockPhotoTypeSelect" style="font-size:11.5px;padding:3px 6px;border:1px solid var(--border);border-radius:5px;">
               <option value="sand_outfit">Ảnh mẫu Sand Outfit</option>
+              <option value="non_outfit">Ảnh hóa đơn / không phải đồ (→ NV)</option>
+              <option value="low_similarity">Ảnh giống thấp / không khớp kho (→ NV)</option>
               <option value="external">Ảnh ngoài / Bàn giao NV</option>
             </select>
             <button class="btn-xs danger" onclick="clearPendingImage()">✕ Gỡ ảnh</button>
@@ -539,16 +604,25 @@
         </div>
       </main>
 
-      <!-- Right info & RAG Inspector -->
+      <!-- Right info (Clean & Shop-Owner Focused) -->
       <aside class="conv-right">
+        <div class="side-card">
+          <h4>Điều khiển Bot nhanh</h4>
+          <button class="btn-md danger" id="sideBotToggleBtn" style="width:100%;margin-bottom:8px;" onclick="toggleActiveThreadBot()">⏸️ Dừng Bot cho khách này</button>
+          <div class="staff-btn-grid">
+            <button class="btn-xs" onclick="resetCurrentSession()">🔄 Reset phiên</button>
+            <button class="btn-xs danger" onclick="requestDeleteSession(activeId)">🗑️ Xóa phiên</button>
+          </div>
+        </div>
+
         <div class="side-card">
           <h4>Thông tin hội thoại</h4>
           <div class="info-kv"><span>Khách hàng</span><strong id="infoName">—</strong></div>
           <div class="info-kv"><span>Nền tảng</span><strong id="infoChannel">—</strong></div>
           <div class="info-kv"><span>Trang / Shop</span><strong id="infoPageLabel">—</strong></div>
-          <div class="info-kv"><span>Thread ID</span><strong id="infoThreadId">—</strong></div>
           <div class="info-kv"><span>Trạng thái Bot</span><strong id="infoMuted">—</strong></div>
           <div class="info-kv"><span>Chính sách link</span><strong id="infoLinkPolicy">—</strong></div>
+          <span id="infoThreadId" style="display:none;"></span>
         </div>
 
         <div class="side-card">
@@ -557,20 +631,14 @@
         </div>
 
         <div class="side-card">
-          <h4>Thao tác nhanh &amp; Bảo vệ</h4>
-          <div class="staff-btn-grid">
-            <button class="btn-xs" onclick="simulateStaff('chào bạn mình là nhân viên shop ạ')">🧑‍💼 NV nhắn tay</button>
-            <button class="btn-xs" onclick="testEchoLoop()">🔁 Test Echo Guard</button>
-            <button class="btn-xs" onclick="simulateStaff('/bot on')">▶️ /bot on</button>
-            <button class="btn-xs" onclick="simulateStaff('/bot off')">⏸️ /bot off</button>
-            <button class="btn-xs" onclick="resetCurrentSession()">🔄 Reset phiên</button>
-            <button class="btn-xs danger" onclick="requestDeleteSession(activeId)">🗑️ Xóa phiên</button>
-          </div>
-        </div>
-
-        <div class="side-card">
-          <h4>RAG &amp; Outbound Inspector</h4>
-          <pre class="debug-pre" id="debugPre">Chưa có dữ liệu phiên này.</pre>
+          <details class="tech-details">
+            <summary>⚙️ Chi tiết kỹ thuật &amp; Debug (IT)</summary>
+            <div style="display:flex;gap:6px;margin-bottom:8px;">
+              <button class="btn-xs" onclick="testEchoLoop()">🔁 Test Echo Guard</button>
+              <button class="btn-xs" onclick="simulateStaff('chào bạn mình là nhân viên shop ạ')">🧑‍💼 NV nhắn tay</button>
+            </div>
+            <pre class="debug-pre" id="debugPre">Chưa có dữ liệu phiên này.</pre>
+          </details>
         </div>
       </aside>
     </div>
@@ -688,6 +756,19 @@
       <p id="delModalDesc" style="font-size:12.5px;color:var(--muted);line-height:1.5;"></p>
       <div id="delBulkList" style="max-height:200px;overflow:auto;margin-top:10px;display:none;"></div>
       <div class="modal-actions" id="delModalActions"></div>
+    </div>
+  </div>
+
+  <!-- FLOATING HANDOFF ALERT TOAST -->
+  <div class="handoff-toast" id="handoffToast">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <strong style="font-size:13px;color:#FCA5A5;">🔔 Có khách mới chuyển quyền cho Nhân viên!</strong>
+      <button type="button" onclick="dismissHandoffToast()" style="background:none;border:none;color:#94A3B8;cursor:pointer;font-size:14px;">✕</button>
+    </div>
+    <div id="handoffToastBody" style="font-size:12px;color:#E2E8F0;line-height:1.45;"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button class="btn-xs" onclick="dismissHandoffToast()">Để sau</button>
+      <button class="btn-xs primary" id="handoffToastOpenBtn">Mở hội thoại ngay →</button>
     </div>
   </div>
 
@@ -994,11 +1075,125 @@
       return SHOP_PAGES.some((p) => selectedPageIds.has(p.id) && p.channel === ch);
     }
 
+    let queueFilter = 'all';
+    let globalBotPaused = false;
+    let soundAlertEnabled = true;
+    let toastTimer = null;
+
+    function playAlertBeep() {
+      if (!soundAlertEnabled) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.25);
+      } catch {}
+    }
+
+    function toggleSoundAlert() {
+      soundAlertEnabled = !soundAlertEnabled;
+      const btn = document.getElementById('soundToggleBtn');
+      if (btn) btn.textContent = soundAlertEnabled ? '🔔 Âm báo: Bật' : '🔕 Âm báo: Tắt';
+    }
+
+    function showHandoffToast(session, reason) {
+      const toast = document.getElementById('handoffToast');
+      const body = document.getElementById('handoffToastBody');
+      const openBtn = document.getElementById('handoffToastOpenBtn');
+      if (!toast || !body || !openBtn) return;
+      const pm = PLATFORM_META[session.channel || 'zalo_oa'] || PLATFORM_META.zalo_oa;
+      body.textContent = `Khách "${session.name || session.id}" (${pm.badge}) đang chờ nhân viên trả lời${reason ? ' — ' + reason : ''}.`;
+      openBtn.onclick = () => {
+        dismissHandoffToast();
+        switchTab('conv');
+        switchChat(session.id);
+      };
+      toast.classList.add('show');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('show'), 9000);
+      playAlertBeep();
+    }
+
+    function dismissHandoffToast() {
+      document.getElementById('handoffToast')?.classList.remove('show');
+      if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+    }
+
+    function setQueueFilter(mode) {
+      queueFilter = mode;
+      document.getElementById('qTabAll')?.classList.toggle('active', mode === 'all');
+      document.getElementById('qTabWait')?.classList.toggle('active', mode === 'waiting');
+      document.getElementById('qTabBot')?.classList.toggle('active', mode === 'bot');
+      renderSidebar();
+    }
+
+    function jumpToWaitingQueue() {
+      switchTab('conv');
+      setQueueFilter('waiting');
+      const firstWaiting = getVisibleSessions().find((s) => s.muted);
+      if (firstWaiting) switchChat(firstWaiting.id);
+    }
+
+    async function toggleGlobalBotPause() {
+      const nextPause = !globalBotPaused;
+      try {
+        const r = await fetch('/api/bot/control', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: nextPause ? 'pause_all' : 'resume_all' })
+        });
+        const d = await r.json();
+        if (d.ok) globalBotPaused = Boolean(d.globalBotPaused);
+      } catch {
+        globalBotPaused = nextPause;
+      }
+      renderHeader();
+    }
+
+    async function toggleThreadBot(tid, shouldMute) {
+      const s = sessions.find((x) => x.id === tid);
+      if (!s) return;
+      try {
+        const r = await fetch('/api/bot/control', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: shouldMute ? 'mute_thread' : 'unmute_thread', threadId: tid })
+        });
+        const d = await r.json();
+        s.muted = Boolean(d.state?.mutedThreads?.[tid]);
+      } catch {
+        s.muted = Boolean(shouldMute);
+      }
+      s.messages.push({
+        role: 'sys',
+        text: s.muted ? '⏸️ Nhân viên đã TẮT Bot & tiếp quản hội thoại này.' : '▶️ Nhân viên đã MỞ LẠI Bot tự động cho hội thoại này.',
+        time: nowStr()
+      });
+      renderAll();
+    }
+
+    function toggleActiveThreadBot() {
+      const s = getActiveSession();
+      if (!s) return;
+      toggleThreadBot(s.id, !s.muted);
+    }
+
     function getVisibleSessions() {
       const q = (document.getElementById('convSearchInput')?.value || '').trim().toLowerCase();
       const lblFilter = document.getElementById('labelFilterSelect')?.value || '';
-      return sessions.filter((s) => {
+      const filtered = sessions.filter((s) => {
         if (!isSessionAllowedByPicker(s)) return false;
+        if (queueFilter === 'waiting' && !s.muted) return false;
+        if (queueFilter === 'bot' && s.muted) return false;
         const tags = sessionTags[s.id] || [];
         if (lblFilter === '__bot_on' && s.muted) return false;
         if (lblFilter === '__muted' && !s.muted) return false;
@@ -1009,13 +1204,27 @@
         }
         return true;
       });
+      // Always float "Chờ NV rep" (muted) conversations to the top so staff never misses them
+      return filtered.sort((a, b) => Number(Boolean(b.muted)) - Number(Boolean(a.muted)));
     }
 
     function renderSidebar() {
       const wrap = document.getElementById('convList');
       wrap.innerHTML = '';
-      const visibleSessions = getVisibleSessions();
+      const channelSessions = sessions.filter((s) => isSessionAllowedByPicker(s));
+      const waitCount = channelSessions.filter((s) => s.muted).length;
+      const botCount = channelSessions.length - waitCount;
+      const allWaiting = sessions.filter((s) => s.muted).length;
 
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+      setTxt('qCntAll', channelSessions.length);
+      setTxt('qCntWait', waitCount);
+      setTxt('qCntBot', botCount);
+      setTxt('waitingTopCount', allWaiting);
+      document.getElementById('waitingTopBtn')?.classList.toggle('has-waiting', allWaiting > 0);
+      document.getElementById('qTabWait')?.classList.toggle('alert', waitCount > 0 && queueFilter !== 'waiting');
+
+      const visibleSessions = getVisibleSessions();
       document.getElementById('navConvCount').textContent = String(visibleSessions.length);
 
       for (const s of visibleSessions) {
@@ -1024,21 +1233,31 @@
         const last = (s.messages || [])[s.messages.length - 1];
         const tags = sessionTags[s.id] || [];
         const div = document.createElement('div');
-        div.className = 'conv-item' + (activeId === s.id ? ' active' : '');
+        div.className = 'conv-item' + (s.muted ? ' needs-staff' : '') + (activeId === s.id ? ' active' : '');
         div.onclick = () => switchChat(s.id);
         div.innerHTML = `
           <div class="avatar">${escHtml((s.name || 'K').slice(-1))}<span class="dot ${s.muted ? 'muted' : ''}"></span></div>
           <div class="conv-meta">
             <div class="conv-name">
               <span class="conv-name-txt">${escHtml(s.name || s.id)}</span>
+              ${s.muted ? '<span class="wait-badge">CHỜ NV REP</span>' : ''}
               <span class="plat-badge plat-${ch}">${pm.badge}</span>
             </div>
-            <div class="conv-prev">${escHtml((last?.text || '').replace(/\n/g, ' ').slice(0, 46))}</div>
+            <div class="conv-prev">${escHtml((last?.text || '').replace(/\n/g, ' ').slice(0, 44))}</div>
             ${tags.length ? `<div class="conv-tags-mini">${tags.map((t) => {
               const tm = SAPO_TAG_MAP[t] || { bg: '#E0F2FE', fg: '#0369A1' };
               return `<span class="tag-mini" style="background:${tm.bg};color:${tm.fg};">${escHtml(t)}</span>`;
             }).join('')}</div>` : ''}
           </div>`;
+
+        const quickBotBtn = document.createElement('button');
+        quickBotBtn.type = 'button';
+        quickBotBtn.className = 'inline-bot-btn ' + (s.muted ? 'start' : 'stop');
+        quickBotBtn.title = s.muted ? 'Mở lại Bot tự động cho khách này' : 'Tắt Bot để nhân viên tự nhắn';
+        quickBotBtn.textContent = s.muted ? '▶️ Mở' : '⏸️ Tắt';
+        quickBotBtn.onclick = (e) => { e.stopPropagation(); toggleThreadBot(s.id, !s.muted); };
+        div.appendChild(quickBotBtn);
+
         const delBtn = document.createElement('button');
         delBtn.className = 'conv-del-btn';
         delBtn.title = 'Xóa phiên này';
@@ -1077,9 +1296,20 @@
       document.getElementById('enginePill').textContent =
         settings.engine === 'gemini' ? `Gemini (${settings.model})` : 'Offline RAG Engine';
 
+      const gpBtn = document.getElementById('globalPauseBtn');
+      if (gpBtn) {
+        gpBtn.classList.toggle('paused', globalBotPaused);
+        gpBtn.textContent = globalBotPaused ? '▶️ MỞ LẠI TẤT CẢ BOT' : '⏸️ Dừng tất cả Bot';
+      }
+
       const pill = document.getElementById('botStatusPill');
       const badge = document.getElementById('headChannelBadge');
       const composer = document.getElementById('composerArea');
+      const headBtn = document.getElementById('headBotToggleBtn');
+      const sideBtn = document.getElementById('sideBotToggleBtn');
+      const banner = document.getElementById('staffTakeoverBanner');
+      if (banner) banner.classList.remove('show');
+
       if (activeId === STAFF_ID) {
         badge.className = 'plat-badge plat-zalo_oa';
         badge.textContent = 'NV';
@@ -1087,6 +1317,7 @@
         document.getElementById('chatSub').textContent = 'Nơi nhận phiếu SILENT_HANDOFF từ cả 6 kênh';
         pill.className = 'bot-pill on';
         pill.textContent = 'Nhóm nội bộ';
+        if (headBtn) headBtn.style.display = 'none';
         composer.style.display = 'none';
         return;
       }
@@ -1101,6 +1332,7 @@
         document.getElementById('chatSub').textContent = pickedPages.length === 1 ? pickedPages[0].name : 'Chọn trang ở góc trên hoặc bấm + Phiên mới';
         pill.className = 'bot-pill on';
         pill.textContent = 'Kênh trống';
+        if (headBtn) headBtn.style.display = 'none';
         composer.style.display = 'none';
         return;
       }
@@ -1111,8 +1343,23 @@
       badge.textContent = pm.badge;
       document.getElementById('chatTitle').textContent = s.name || s.id;
       document.getElementById('chatSub').textContent = `${pm.name}${s.pageLabel ? ' • ' + s.pageLabel : ''}`;
-      pill.className = 'bot-pill ' + (s.muted ? 'muted' : 'on');
-      pill.textContent = s.muted ? '● Đang Mute (NV trực)' : '● Bot đang mở';
+      pill.className = 'bot-pill ' + ((s.muted || globalBotPaused) ? 'muted' : 'on');
+      pill.textContent = globalBotPaused
+        ? '⏸️ Toàn hệ thống đang dừng Bot'
+        : (s.muted ? '🔔 Đang chờ NV rep (Bot OFF)' : '● Bot đang mở');
+
+      if (headBtn) {
+        headBtn.style.display = 'inline-flex';
+        headBtn.className = 'btn-md ' + (s.muted ? 'primary' : 'danger');
+        headBtn.textContent = s.muted ? '▶️ Mở lại Bot' : '⏸️ Dừng Bot (NV trực)';
+      }
+      if (sideBtn) {
+        sideBtn.className = 'btn-md ' + (s.muted ? 'primary' : 'danger');
+        sideBtn.textContent = s.muted ? '▶️ Mở lại Bot cho khách này' : '⏸️ Dừng Bot cho khách này';
+      }
+      if (banner && s.muted) {
+        banner.classList.add('show');
+      }
     }
 
     function renderMessages() {
@@ -1529,7 +1776,13 @@
           time: nowStr()
         });
       } else if (data.status === 'silent_handoff') {
-        session.messages.push({ role: 'sys', text: '🔇 Bot IM LẶNG hoàn toàn với khách (SILENT_HANDOFF) & đã chuyển sang Nhóm NV.', time: nowStr() });
+        const reasonTxt = data.debug?.fastPathType === 'NON_OUTFIT_IMAGE_HANDOFF'
+          ? 'Khách gửi ảnh hóa đơn / không phải trang phục'
+          : (data.debug?.fastPathType === 'LOW_VISUAL_SIMILARITY_HANDOFF' || data.debug?.fastPathType === 'IMAGE_NO_MATCH_HANDOFF'
+              ? 'Ảnh trang phục độ giống thấp / chưa có trong kho'
+              : 'Yêu cầu cần nhân viên trực tiếp xử lý');
+        session.messages.push({ role: 'sys', text: `🔔 Đã TẮT Bot & chuyển quyền cho Nhân viên (${reasonTxt}).`, time: nowStr() });
+        showHandoffToast(session, reasonTxt);
         if (data.staffNotice?.staffMessage) {
           staffMessages.push({ role: 'bot', isHandoff: true, text: data.staffNotice.staffMessage, reopenThreadId: session.id, time: nowStr() });
           if (activeId !== STAFF_ID) staffUnread += 1;

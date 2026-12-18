@@ -1377,6 +1377,28 @@ try {
     assert.equal(jPickup.status, 'silent_handoff');
     assert.equal(jPickup.replyText, '');
     console.log('[PASS] 86. Return ship (+receipt image) sends card then handoffs; pickup ship -> SILENT_HANDOFF');
+
+    // 87. Shop-approved Excel FAQ training (Column E overrides, 24h package, 3-month deposit retention, 10% feedback, objections & greeting)
+    const trainedChecks = [
+      ['Shop có chi nhánh ở Hà Nội không?', '200k – 300k'],
+      ['Shop có chi nhánh ở Đà Nẵng không?', 'Hỏa Tốc Đà Nẵng'],
+      ['Shop có chi nhánh ở Cần Thơ không?', 'Phương Trang'],
+      ['Shop có giao đúng giờ không?', 'chủ động liên hệ'],
+      ['Gói thuê 24 giờ có ưu đãi và quy định gì?', 'giảm 20%'],
+      ['Đặt rồi có hủy được không? Tiền cọc có hoàn lại không?', '3 tháng'],
+      ['Mình đã thuê rồi, lần sau có ảnh feedback có ưu đãi không?', '10%'],
+      ['Cú pháp chuyển khoản đặt cọc như thế nào?', 'dat coc/ thanh toan'],
+      ['Chuyển khoản đặt cọc sau được không vì cần duyệt?', '5 tiếng'],
+      ['Giá shop hơi cao', 'ngân sách dự kiến'],
+      ['Shop ơi', 'www.sandoutfit.com']
+    ];
+    for (let i = 0; i < trainedChecks.length; i++) {
+      const [q, expectSub] = trainedChecks[i];
+      const jr = await postChat(`http-faq-87-${i}`, q);
+      assert.equal(jr.status, 'replied', `FAQ #${i} ("${q}") status was ${jr.status}`);
+      assert.ok(jr.replyText.includes(expectSub), `FAQ #${i} ("${q}") missing "${expectSub}": ${jr.replyText}`);
+    }
+    console.log('[PASS] 87. Shop-approved Excel FAQ training (11 scenarios incl. Column E overrides, 24h, 3-month retention, 10% feedback & objections)');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

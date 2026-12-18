@@ -432,11 +432,15 @@ export function buildAgentSystemPrompt(preJson, channelPolicy = {}) {
   const linkRule = (channelPolicy && channelPolicy.allowExternalLinks === false)
     ? '\n5. QUY TẮC KÊNH SHOPEE: TUYỆT ĐỐI KHÔNG chèn bất kỳ link website ngoài sàn nào (không ghi sandoutfit.com hay http/https) trong câu trả lời vì sẽ vi phạm chính sách Shopee.'
     : '';
+  const faqHintBlock = (preJson.queryMode === 'POLICY_OR_CHAT' && preJson.trainedFaqHint)
+    ? `\n=== MẪU TRẢ LỜI CHUẨN SAND OUTFIT CHO CÂU HỎI NÀY (ƯU TIÊN BÁM SÁT ĐÚNG THÔNG TIN) ===\n${preJson.trainedFaqHint}\n`
+    : '';
   return `=== KIẾN THỨC NỀN: QUY TẮC ỨNG XỬ & SKILL TƯ VẤN (skill.md) ===
 ${preJson.skillMd || ''}
 
 === KIẾN THỨC NỀN: THÔNG TIN DOANH NGHIỆP & CHÍNH SÁCH (data_company.md) ===
 ${preJson.dataCompanyMd || ''}
+${faqHintBlock}
 
 === NGỮ CẢNH RAG TỪ KHO & WEBSITE ===
 - queryMode: ${preJson.queryMode}
@@ -1262,7 +1266,7 @@ const __prefilterOut = items.map(item => {
     };
   }
 
-  const isDepositPolicyQ = /(?:dat\s+coc\s+bao\s+nhieu|coc\s+bao\s+nhieu|coc\s+may\s+phan\s+tram|quy\s+dinh\s+(?:dat\s+)?coc|the\s+chan\s+(?:gi|nhu\s+the\s+nao|bao\s+nhieu))/i.test(normRawOnly);
+  const isDepositPolicyQ = /(?:dat\s+coc\s+bao\s+nhieu|coc\s+bao\s+nhieu|coc\s+may\s+phan\s+tram|quy\s+dinh\s+(?:dat\s+)?coc|the\s+chan\s+(?:gi|nhu\s+the\s+nao|bao\s+nhieu)|cu\s+phap.*coc|dat\s+coc.*nhu\s+the\s+nao|dat\s+coc\s+sau|coc\s+sau|chuyen\s+khoan.*sau|5\s*tieng|hoan\s+coc|tien\s+coc.*hoan|chua\s+coc)/i.test(normRawOnly);
   if (hasForceHandoff && !isDepositPolicyQ) {
     setPendingHandoff(threadId, null);
     return {
@@ -2174,7 +2178,7 @@ const __prefilterOut = items.map(item => {
   }
 
   const isPolicyQuery = detectedTypes.length === 0 && detectedSkus.length === 0 && detectedMaterials.length === 0 && detectedColors.length === 0 && (
-    /(?:dia\s+chi|o\s+dau|cho\s+nao|gio\s+mo\s+cua|mo\s+cua.*may\s+gio|may\s+gio|dong\s+cua|quy\s+dinh|the\s+chan|dat\s+coc|phu\s+thu|tre\s+\d*\s*ngay|(?:lay|thue|giu|muon|qua)\s+\d+\s*ngay|(?:duoc|toi\s+da|thue\s+duoc|mot\s+lan)\s+may\s+ngay|bao\s+nhieu\s+ngay|tra\s+(?:cham|tre)|giat\s+ui|lam\s+rach|dinh\s+ban|hu\s+hong|den\s+bu|doi\s+size|hoa\s+don|vat|hotline|so\s+dien\s+thoai|sdt|lien\s+he|giao\s+qua|giao\s+hang|phi\s+ship|grab|ahamove|ship\s+(?:qua\s+)?(?:quan|noi\s+thanh|hcm|sai\s+gon)|gia\s+thue\s+bao\s+nhieu|thue\s+1\s+ngay|cam\s+on|thank)/i.test(chatNorm) ||
+    /(?:dia\s+chi|o\s+dau|cho\s+nao|chi\s+nhanh|khu\s+vuc\s+nao|gio\s+mo\s+cua|mo\s+cua.*may\s+gio|may\s+gio|dong\s+cua|ngoai\s+gio|quy\s+dinh|the\s+chan|dat\s+coc|tien\s+coc|cu\s+phap|chuyen\s+khoan|5\s*tieng|phu\s+thu|tre\s+\d*\s*ngay|(?:lay|thue|giu|muon|qua)\s+\d+\s*ngay|(?:duoc|toi\s+da|thue\s+duoc|mot\s+lan)\s+may\s+ngay|bao\s+nhieu\s+ngay|tra\s+(?:cham|tre)|qua\s+han|giat\s+ui|tu\s+giat|lam\s+rach|dinh\s+ban|hu\s+hong|den\s+bu|doi\s+size|bang\s+size|hoa\s+don|vat|hop\s+dong|chung\s+tu|hotline|so\s+dien\s+thoai|sdt|lien\s+he|giao\s+qua|giao\s+hang|giao\s+dung\s+gio|giao\s+tre|book\s+ship|phi\s+ship|grab|ahamove|xanh\s+sm|ship\s+(?:qua\s+)?(?:quan|noi\s+thanh|hcm|sai\s+gon)|gia\s+thue\s+bao\s+nhieu|thue\s+1\s+ngay|thue\s+24\s*(?:h|gio)|goi\s+thue\s+24|huy\s+don|huy\s+duoc|co\s+huy|hoan\s+coc|hoan\s+lai|hoan\s+tien|feedback|uu\s+dai|khuyen\s+mai|gia\s+(?:shop\s+)?(?:hoi\s+)?cao|mac\s+qua|dat\s+qua|shop\s+khac.*re\s+hon|xin\s+giam\s+gia|suy\s+nghi\s+them|phan\s+van|giu\s+do.*chua\s+coc|nho\s+nguoi\s+khac\s+nhan|cao\s+diem|phan\s+hoi\s+cham|rep\s+cham|cam\s+on|thank)/i.test(chatNorm) ||
     (/\b\d{1,2}h\b/i.test(chatNorm) && /(?:mo|cua|shop|don|lam\s+viec)/i.test(chatNorm))
   );
 

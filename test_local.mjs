@@ -37,6 +37,7 @@ import {
 } from './core_engine.mjs';
 import { createThreadBatchQueue, createQuoteContextMap } from './batch_queue.mjs';
 import { CONNECTORS, PLATFORM_LIST, getConnector, getChannelPolicy } from './connectors/index.mjs';
+import { matchTrainedFaq, GREETING_TEMPLATE } from './faq_training.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -101,7 +102,7 @@ const simulatorMetrics = { totalTurns: 0, fastPath: 0, visualExact: 0, nonOutfit
 
 function generateMockAiOutput(userText, preJson, { hasUserImage, mockPhotoType, visionIsSandOutfit, visionIsOutfit } = {}) {
   const t = String(userText || '').toLowerCase();
-  const isDepositOrCollateralPolicy = /(?:đặt\s+cọc\s+bao\s+nhiêu|cọc\s+bao\s+nhiêu|cọc\s+mấy\s+phần\s+trăm|quy\s+định\s+(?:đặt\s+)?cọc|thế\s+chân\s+(?:gì|như\s+thế\s+nào|bao\s+nhiêu))/i.test(t);
+  const isDepositOrCollateralPolicy = /(?:đặt\s+cọc\s+bao\s+nhiêu|cọc\s+bao\s+nhiêu|cọc\s+mấy\s+phần\s+trăm|quy\s+định\s+(?:đặt\s+)?cọc|thế\s+chân\s+(?:gì|như\s+thế\s+nào|bao\s+nhiêu)|cú\s+pháp.*cọc|đặt\s+cọc.*như\s+thế\s+nào|đặt\s+cọc\s+sau|cọc\s+sau|chuyển\s+khoản.*sau|5\s*tiếng|hoàn\s+cọc|tiền\s+cọc.*hoàn|chưa\s+cọc)/i.test(t);
   const handoffPatterns = [
     /(?:còn\s+đồ|còn\s+hàng|còn\s+không|check\s+kho|tồn\s+kho|còn\s+lịch|lịch\s+trống|giữ\s+đồ|đặt\s+cọc|chốt\s+đơn)/i,
     /(?:ship\s+(?:tỉnh|đi\s+tỉnh|hà\s+nội|đà\s+nẵng|cần\s+thơ|hải\s+phòng|nha\s+trang|đà\s+lạt|vũng\s+tàu|bình\s+dương|đồng\s+nai)|giao\s+(?:tỉnh|hà\s+nội|đà\s+nẵng)|khiếu\s+nại|chiết\s+khấu|offer)/i,
@@ -177,76 +178,16 @@ function generateMockAiOutput(userText, preJson, { hasUserImage, mockPhotoType, 
     });
   }
 
-  const tNorm = stripDiacriticsForSearch(t);
-  if (/^(?:cam on|thank|thanks|tks|da cam on|cam on shop)/i.test(tNorm)) {
+  const faqHit = matchTrainedFaq(t);
+  if (faqHit) {
     return JSON.stringify({
-      message: 'dạ không có chi ạ, cần tư vấn thêm mẫu đồ hay check lịch thuê bạn cứ nhắn em nha!',
-      image_urls: []
-    });
-  }
-  if (/hotline|so dien thoai|sdt|lien he|goi dien/i.test(tNorm)) {
-    return JSON.stringify({
-      message: 'dạ hotline/zalo của Sand Outfit là 093 490 7714 ạ, shop ở 195/9 nguyễn văn thương, bình thạnh, tp.hcm (mở cửa 9h00 - 20h00 hàng ngày) nha bạn',
-      image_urls: []
-    });
-  }
-  if (/dia chi|o dau|cho nao|duong nao/i.test(tNorm)) {
-    return JSON.stringify({
-      message: 'dạ shop ở 195/9 nguyễn văn thương, bình thạnh, tp.hcm ạ, mở cửa 9h00 - 20h00 mỗi ngày từ thứ 2 tới chủ nhật nha bạn',
-      image_urls: []
-    });
-  }
-  if (/gio mo|may gio|mo cua/i.test(tNorm)) {
-    return JSON.stringify({
-      message: 'dạ bên em mở cửa từ 9h00 đến 20h00 hàng ngày (thứ 2 đến chủ nhật, không nghỉ trưa) nha bạn',
-      image_urls: []
-    });
-  }
-  if (/lam rach|rach do|dinh ban|hu hong|den bu|mat phu kien|mat do/i.test(tNorm)) {
-    return JSON.stringify({
-      message: 'dạ vết bẩn thông thường bên em miễn phí giặt ủi ạ (khách không cần tự giặt). Trường hợp rách nặng hoặc hư hỏng/mất phụ kiện thì shop sẽ kiểm tra thực tế và báo phí sửa chữa/đền bù hợp lý nha bạn',
-      image_urls: []
-    });
-  }
-  if (/phu thu|tre\s*\d*\s*ngay|qua\s*han/i.test(tNorm)) {
-    return JSON.stringify({
-      message: 'dạ thuê tiêu chuẩn 3 ngày tính theo ngày lấy ạ, từ ngày thứ 4 trở đi bên em phụ thu thêm 30%/ngày trên giá thuê nha bạn',
-      image_urls: []
-    });
-  }
-  if (/thue\s*1\s*ngay|1\s*ngay.*re\s*hon/i.test(tNorm)) {
-    return JSON.stringify({
-      message: 'dạ giá thuê bên em tính theo gói tiêu chuẩn tối đa 3 ngày (lấy sớm 1 ngày, diễn 1 ngày, trả 1 ngày), nên thuê 1 ngày vẫn áp dụng giá gói tiêu chuẩn nha bạn',
-      image_urls: []
-    });
-  }
-  if (/doi\s*size|giat\s*ui|tu\s*giat/i.test(tNorm)) {
-    return JSON.stringify({
-      message: 'dạ bên em hỗ trợ đổi size miễn phí và miễn phí giặt ủi luôn ạ (khách mặc xong gửi lại đồ, không cần tự giặt đâu nha)',
-      image_urls: []
-    });
-  }
-  if (/giao\s+qua|giao\s+hang|phi\s+ship|ship\s+(?:qua\s+)?(?:quan|noi\s+thanh|hcm|sai\s+gon)|grab|ahamove|noi\s+thanh|binh\s+thanh|tan\s+binh|thu\s+duc|go\s+vap|phu\s+nhuan|tan\s+phu|binh\s+tan/i.test(tNorm)) {
-    return JSON.stringify({
-      message: 'dạ trong nội thành tp.hcm shop có giao hỏa tốc bằng grab/ahamove theo phí app thực tế nha bạn, bạn nhắn địa chỉ & mẫu để bên em đặt giao ạ',
-      image_urls: []
-    });
-  }
-  if (/vat|hoa\s+don/i.test(tNorm)) {
-    return JSON.stringify({
-      message: 'dạ xuất hóa đơn (VAT 5%) khách cho shop xin mã số thuế công ty và email nhận hóa đơn ạ. Shop gửi hóa đơn nháp trước, bạn xác nhận rồi kế toán ký gửi email cho khách nha.',
-      image_urls: []
-    });
-  }
-  if (/thue|coc|the\s+chan|giay\s+to|bao\s+nhieu\s+ngay/i.test(tNorm)) {
-    return JSON.stringify({
-      message: 'dạ bên em cho thuê tối đa 3 ngày tính theo ngày lấy ạ, đặt trước cọc 50% và khi lấy thanh toán phần còn lại kèm thế chân cccd/gplx hoặc tiền mặt nha',
+      message: faqHit.answer,
       image_urls: []
     });
   }
 
   return JSON.stringify({
-    message: 'dạ sand outfit chào bạn ạ, bạn đang tìm thuê trang phục nào (loại đồ, màu sắc, tầm giá) để em lọc mẫu gửi bạn chọn nha',
+    message: GREETING_TEMPLATE,
     image_urls: []
   });
 }
@@ -742,6 +683,15 @@ async function handleTurn(payload) {
     },
     { stateFile: STATE_FILE, staticStore }
   );
+
+  // Attach trained FAQ hint for Live Gemini API when queryMode is POLICY_OR_CHAT
+  if (preJson.queryMode === 'POLICY_OR_CHAT') {
+    const trainedHit = matchTrainedFaq(rawUserText);
+    if (trainedHit) {
+      preJson.trainedFaqId = trainedHit.id;
+      preJson.trainedFaqHint = trainedHit.answer;
+    }
+  }
 
   // 4b. Đối chiếu ảnh trực tiếp (Visual Re-ranking) nếu khách gửi ảnh trang phục thật & có Gemini Key (khi Vector Search chưa chắc 100%)
   let visualMatch = null;

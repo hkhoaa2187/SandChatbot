@@ -28,6 +28,7 @@ import {
   mutePermanently,
   buildStaffNotice,
   buildAgentSystemPrompt,
+  sanitizeGeminiContents,
   shortName as makeShortName,
   shortPrice as makeShortPrice,
   toFullImageUrl,
@@ -338,11 +339,7 @@ Trả về DUY NHẤT 1 JSON hợp lệ (không giải thích):
 }
 
 async function callGeminiLive({ apiKey, model, systemPrompt, history, userText }) {
-  const contents = [];
-  for (const h of history.slice(-12)) {
-    contents.push({ role: h.role === 'model' ? 'model' : 'user', parts: [{ text: h.text }] });
-  }
-  contents.push({ role: 'user', parts: [{ text: userText }] });
+  const contents = sanitizeGeminiContents(history, userText);
 
   const tryChat = async (mName) => {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -795,6 +792,12 @@ async function handleTurn(payload) {
     aiRaw = preJson.fastPathOutput;
     aiEngine = `Fast-Path (${preJson.fastPathType}) — 0 token AI`;
   } else if (requestedEngine === 'gemini' && apiKey) {
+    if (history.length > 0) {
+      preJson.recentHistorySummary = history
+        .slice(-6)
+        .map((h) => `${h.role === 'model' ? 'Shop' : 'Khách'}: ${String(h.text || '').replace(/\s+/g, ' ').slice(0, 220)}`)
+        .join('\n');
+    }
     const systemPrompt = buildAgentSystemPrompt(preJson, channelPolicy);
     try {
       const gemOut = await callGeminiLive({ apiKey, model, systemPrompt, history, userText: chatInputForFlow });

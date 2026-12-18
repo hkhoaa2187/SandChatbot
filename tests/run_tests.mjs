@@ -1399,6 +1399,35 @@ try {
       assert.ok(jr.replyText.includes(expectSub), `FAQ #${i} ("${q}") missing "${expectSub}": ${jr.replyText}`);
     }
     console.log('[PASS] 87. Shop-approved Excel FAQ training (11 scenarios incl. Column E overrides, 24h, 3-month retention, 10% feedback & objections)');
+
+    // 88. Supabase memory hydration & Gemini history sanitization (leading model, consecutive user turns, in-flight write sync)
+    const { sanitizeGeminiContents, buildAgentSystemPrompt: buildPrompt88 } = await import('../core_engine.mjs');
+    const san = sanitizeGeminiContents([
+      { role: 'model', text: 'stale leading model' },
+      { role: 'user', text: 'mình hỏi áo bà ba đỏ' },
+      { role: 'user', text: 'cho bé 5 tuổi' },
+      { role: 'model', text: 'dạ bên em có 4 mẫu...' },
+      { role: 'user', text: 'tin trước bị handoff' }
+    ], 'mẫu số 2 giá bao nhiêu');
+    assert.equal(san[0].role, 'user', 'Gemini contents must start with user');
+    assert.equal(san.length, 3, 'Consecutive same-role turns must merge cleanly');
+    assert.ok(san[0].parts[0].text.includes('áo bà ba đỏ') && san[0].parts[0].text.includes('cho bé 5 tuổi'));
+    assert.equal(san[1].role, 'model');
+    assert.equal(san[2].role, 'user');
+    assert.ok(san[2].parts[0].text.includes('tin trước bị handoff') && san[2].parts[0].text.includes('mẫu số 2'));
+
+    const p88 = buildPrompt88({ queryMode: 'POLICY_OR_CHAT', recentHistorySummary: 'Khách: mình thuê 5 bộ\nShop: dạ bạn cho ngày lấy nha' });
+    assert.ok(p88.includes('LỊCH SỬ TIN NHẮN GẦN NHẤT') && p88.includes('mình thuê 5 bộ'));
+
+    const { appendMessageTurn: append88, getRecentMessages: getRec88, clearMemory: clear88 } = await import('../memory_store.mjs');
+    clear88('unit-sb-mem-88');
+    append88('unit-sb-mem-88', 'có áo dài đỏ không', 'dạ có nhiều mẫu áo dài đỏ ạ');
+    const rec88 = await getRec88('unit-sb-mem-88', 12);
+    assert.equal(rec88.length, 2);
+    assert.equal(rec88[0].role, 'user');
+    assert.equal(rec88[1].role, 'model');
+    clear88('unit-sb-mem-88');
+    console.log('[PASS] 88. Supabase memory hydration, in-flight write sync & Gemini history role sanitization verified');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

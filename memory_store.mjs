@@ -7,6 +7,36 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DB_PATH = path.join(__dirname, 'sandoutfit_memory.db');
 
 let db = null;
+const pendingSbWrites = new Map();
+
+function enqueueSbWrite(threadId, taskFn) {
+  const key = String(threadId || '__global__').trim();
+  const prev = pendingSbWrites.get(key) || Promise.resolve();
+  const next = prev
+    .catch(() => {})
+    .then(() => taskFn())
+    .catch((err) => {
+      if (err?.message) {
+        console.error(`[Supabase Sync Error] (${key}):`, err.message);
+      }
+    });
+  pendingSbWrites.set(key, next);
+  next.finally(() => {
+    if (pendingSbWrites.get(key) === next) pendingSbWrites.delete(key);
+  });
+  return next;
+}
+
+export async function waitForPendingSupabaseWrites(threadId, timeoutMs = 2500) {
+  const key = String(threadId || '__global__').trim();
+  const p = pendingSbWrites.get(key);
+  if (!p) return;
+  await Promise.race([
+    p.catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, timeoutMs))
+  ]);
+}
+
 const sbStats = {
   syncedWrites: 0,
   failedWrites: 0,
@@ -184,13 +214,13 @@ export function appendMessage(threadId, role, content, { imageUrls = [], meta = 
 
   const creds = cleanSupabaseCreds(supabase);
   if (creds) {
-    sbRequest(creds, 'POST', 'sand_messages', {
+    enqueueSbWrite(threadId, () => sbRequest(creds, 'POST', 'sand_messages', {
       thread_id: threadId,
       role,
       content: String(content),
       image_urls: imageUrls || [],
       meta: meta || {}
-    }, {}, { trackStats: true }).catch(() => {});
+    }, {}, { trackStats: true }));
   }
 }
 
@@ -212,14 +242,30 @@ export function appendMessageTurn(threadId, userText, modelText, { userImages = 
 
   const creds = cleanSupabaseCreds(supabase);
   if (creds && rowsToPost.length > 0) {
-    sbRequest(creds, 'POST', 'sand_messages', rowsToPost, {}, { trackStats: true }).catch(() => {});
+    enqueueSbWrite(threadId, () => sbRequest(creds, 'POST', 'sand_messages', rowsToPost, {}, { trackStats: true }));
   }
 }
 
 export async function getRecentMessages(threadId, limit = 12, { supabase } = {}) {
   if (!threadId) return [];
+  let localMsgs = [];
+  try {
+    const rows = getDb()
+      .prepare("SELECT role, content, created_at FROM messages WHERE thread_id = ? AND role IN ('user', 'model') ORDER BY id DESC LIMIT ?")
+      .all(threadId, limit);
+    localMsgs = repairChronologicalTurns(
+      rows.reverse().map((r) => ({
+        role: r.role === 'model' ? 'model' : 'user',
+        text: r.content,
+        createdAt: r.created_at ? new Date(r.created_at).toISOString() : null
+      }))
+    ).map((r) => ({ role: r.role, text: r.text }));
+  } catch {}
+
   const creds = cleanSupabaseCreds(supabase);
   if (creds) {
+    // Wait for any in-flight Supabase write for this thread so turn N is never missed on turn N+1
+    await waitForPendingSupabaseWrites(threadId, 2500);
     try {
       const rows = await sbRequest(
         creds,
@@ -227,19 +273,23 @@ export async function getRecentMessages(threadId, limit = 12, { supabase } = {})
         `sand_messages?thread_id=eq.${encodeURIComponent(threadId)}&role=in.(user,model)&order=id.desc&limit=${limit}`
       );
       if (Array.isArray(rows) && rows.length > 0) {
-        return rows.reverse().map((r) => ({ role: r.role === 'model' ? 'model' : 'user', text: r.content }));
+        const remoteMsgs = repairChronologicalTurns(
+          rows.reverse().map((r) => ({
+            role: r.role === 'model' ? 'model' : 'user',
+            text: r.content,
+            createdAt: r.created_at || null
+          }))
+        ).map((r) => ({ role: r.role, text: r.text }));
+        // If local SQLite has more recent messages (e.g. a Supabase write failed temporarily), keep the fuller history
+        if (localMsgs.length > remoteMsgs.length && localMsgs[localMsgs.length - 1]?.text !== remoteMsgs[remoteMsgs.length - 1]?.text) {
+          return localMsgs;
+        }
+        return remoteMsgs;
       }
     } catch {}
   }
 
-  try {
-    const rows = getDb()
-      .prepare("SELECT role, content FROM messages WHERE thread_id = ? AND role IN ('user', 'model') ORDER BY id DESC LIMIT ?")
-      .all(threadId, limit);
-    return rows.reverse().map((r) => ({ role: r.role === 'model' ? 'model' : 'user', text: r.content }));
-  } catch {
-    return [];
-  }
+  return localMsgs;
 }
 
 export function upsertConversationState(threadId, data = {}, { supabase } = {}) {
@@ -315,7 +365,7 @@ export function upsertConversationState(threadId, data = {}, { supabase } = {}) 
       pendingHandoff: data.pendingHandoff || null,
       mutedInfo: data.mutedInfo || null
     };
-    sbRequest(creds, 'POST', 'sand_conversations?on_conflict=thread_id', {
+    enqueueSbWrite(threadId, () => sbRequest(creds, 'POST', 'sand_conversations?on_conflict=thread_id', {
       thread_id: threadId,
       sender_name: payload.senderName,
       active_sku: payload.activeSku,
@@ -326,7 +376,7 @@ export function upsertConversationState(threadId, data = {}, { supabase } = {}) 
       pending_handoff: payload.pendingHandoff,
       muted_info: payload.mutedInfo,
       updated_at: new Date(now).toISOString()
-    }, { Prefer: 'resolution=merge-duplicates' }, { trackStats: true }).catch(() => {});
+    }, { Prefer: 'resolution=merge-duplicates' }, { trackStats: true }));
   }
 }
 
@@ -355,12 +405,10 @@ export function getConversationState(threadId) {
 
 export async function getConversationStateAsync(threadId, { supabase } = {}) {
   const localState = getConversationState(threadId);
-  if (localState && (localState.activeProduct || (localState.lastResults && localState.lastResults.length > 0))) {
-    return localState;
-  }
   const creds = cleanSupabaseCreds(supabase);
   if (!creds || !threadId) return localState;
 
+  await waitForPendingSupabaseWrites(threadId, 2500);
   try {
     const rows = await sbRequest(
       creds,
@@ -370,16 +418,24 @@ export async function getConversationStateAsync(threadId, { supabase } = {}) {
     const remote = Array.isArray(rows) ? rows[0] : null;
     if (!remote) return localState;
 
+    const remoteTs = remote.updated_at ? new Date(remote.updated_at).getTime() : 0;
+    const localTs = Number(localState?.updatedAt || 0);
+    // Prefer localState ONLY if it is strictly newer AND already populated
+    if (localState && localTs > remoteTs && (localState.activeProduct || (localState.lastResults && localState.lastResults.length > 0))) {
+      return localState;
+    }
+
     const hydrated = {
       threadId: remote.thread_id,
-      senderName: remote.sender_name || '',
+      senderName: remote.sender_name || localState?.senderName || '',
       activeSku: remote.active_sku || '',
       activeProduct: remote.active_product || null,
       lastResults: Array.isArray(remote.last_results) ? remote.last_results : [],
       pageOffset: Number(remote.page_offset || 0),
       queryContext: remote.query_context || {},
       pendingHandoff: remote.pending_handoff || null,
-      mutedInfo: remote.muted_info || null
+      mutedInfo: remote.muted_info || null,
+      updatedAt: remoteTs || Date.now()
     };
     // Warm local SQLite cache without echoing back to Supabase
     upsertConversationState(threadId, hydrated, { supabase: { supabaseUrl: '', supabaseKey: '' } });

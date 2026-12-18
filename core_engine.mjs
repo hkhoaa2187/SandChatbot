@@ -428,6 +428,44 @@ export function parseAndSanitizeReply({ rawReply, preJson = {}, threadId = '', m
 /**
  * Builds the system prompt passed to Gemini AI Agent, respecting channel-specific policies (e.g., Shopee no-link rule).
  */
+/**
+ * Sanitizes conversation history for Gemini generateContent:
+ * - Drops leading 'model' turns (Gemini requires contents[0].role === 'user')
+ * - Merges consecutive same-role turns with '\n' so roles strictly alternate user/model
+ * - Appends current userText cleanly (merging if last history turn is also 'user')
+ */
+export function sanitizeGeminiContents(history = [], userText = '') {
+  const rawList = [];
+  for (const h of (Array.isArray(history) ? history.slice(-12) : [])) {
+    const txt = String(h?.text || h?.content || '').trim();
+    if (!txt) continue;
+    const role = h?.role === 'model' ? 'model' : 'user';
+    rawList.push({ role, text: txt });
+  }
+  while (rawList.length > 0 && rawList[0].role === 'model') {
+    rawList.shift();
+  }
+  const merged = [];
+  for (const item of rawList) {
+    const last = merged[merged.length - 1];
+    if (last && last.role === item.role) {
+      last.parts[0].text += '\n' + item.text;
+    } else {
+      merged.push({ role: item.role, parts: [{ text: item.text }] });
+    }
+  }
+  const curTxt = String(userText || '').trim();
+  if (curTxt) {
+    const last = merged[merged.length - 1];
+    if (last && last.role === 'user') {
+      last.parts[0].text += '\n' + curTxt;
+    } else {
+      merged.push({ role: 'user', parts: [{ text: curTxt }] });
+    }
+  }
+  return merged;
+}
+
 export function buildAgentSystemPrompt(preJson, channelPolicy = {}) {
   const linkRule = (channelPolicy && channelPolicy.allowExternalLinks === false)
     ? '\n5. QUY TẮC KÊNH SHOPEE: TUYỆT ĐỐI KHÔNG chèn bất kỳ link website ngoài sàn nào (không ghi sandoutfit.com hay http/https) trong câu trả lời vì sẽ vi phạm chính sách Shopee.'
@@ -435,12 +473,15 @@ export function buildAgentSystemPrompt(preJson, channelPolicy = {}) {
   const faqHintBlock = (preJson.queryMode === 'POLICY_OR_CHAT' && preJson.trainedFaqHint)
     ? `\n=== MẪU TRẢ LỜI CHUẨN SAND OUTFIT CHO CÂU HỎI NÀY (ƯU TIÊN BÁM SÁT ĐÚNG THÔNG TIN) ===\n${preJson.trainedFaqHint}\n`
     : '';
+  const historySummaryBlock = preJson.recentHistorySummary
+    ? `\n=== LỊCH SỬ TIN NHẮN GẦN NHẤT CỦA KHÁCH NÀY (BẮT BUỘC GHI NHỚ NGỮ CẢNH) ===\n${preJson.recentHistorySummary}\n`
+    : '';
   return `=== KIẾN THỨC NỀN: QUY TẮC ỨNG XỬ & SKILL TƯ VẤN (skill.md) ===
 ${preJson.skillMd || ''}
 
 === KIẾN THỨC NỀN: THÔNG TIN DOANH NGHIỆP & CHÍNH SÁCH (data_company.md) ===
 ${preJson.dataCompanyMd || ''}
-${faqHintBlock}
+${faqHintBlock}${historySummaryBlock}
 
 === NGỮ CẢNH RAG TỪ KHO & WEBSITE ===
 - queryMode: ${preJson.queryMode}

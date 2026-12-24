@@ -43,10 +43,10 @@
 - **Gửi trả đồ qua ship:** Ghi rõ **Tên + Số điện thoại + Ngày thuê** trên bao đồ trả, gửi về **Sand — 195/9 Nguyễn Văn Thương, P.25, Q. Bình Thạnh, TP.HCM** (người nhận: **Sand**, SĐT: **0934148906**), khách thanh toán phí ship trả.
 - **Đặt may theo yêu cầu / Sản xuất số lượng lớn:** Nhận may đo / phát triển mẫu từ **10 bộ trở lên**, thời gian may dự kiến **7 – 15 ngày** tùy mẫu, đặt cọc **50%** tổng giá trị đơn. Xin hình tham khảo, số lượng, chất liệu, deadline và số Zalo liên hệ để bộ phận sản xuất tư vấn (nếu quá gấp hoặc không sẵn nguyên phụ liệu sẽ báo sớm để tìm phương án khác).
 - **Ưu đãi & Khuyến mãi:**
-  - **Khách hàng mới:** Có chương trình ưu đãi theo mẫu và số lượng (nhân viên kiểm tra áp dụng).
+  - **Khách hàng mới:** Giảm **10%** cho đơn thuê lần đầu tổng bill **trên 1 triệu đồng** (khi đánh giá Google theo quy định chương trình); giảm **5%** cho đơn thuê lần đầu tổng bill **dưới 1 triệu đồng** (khi đánh giá Google 1 tài khoản) — nhân viên xác nhận điều kiện áp dụng hiện hành trước khi chốt đơn.
   - **Khách cũ có feedback:** Giảm **10%** cho đơn thuê tiếp theo khi gửi ảnh/video feedback đợt thuê trước (qua Zalo `0934907714`) và đánh giá Google cho shop.
   - **Đơn đoàn / trường học / công ty số lượng lớn:** Tiếp nhận danh sách và kiểm tra chính sách ưu đãi riêng (chuyển nhân viên tư vấn).
 - **Hóa đơn VAT & Chứng từ công ty/trường học:**
-  - Tất cả đơn hàng chịu thuế GTGT (VAT) **5%**. Shop hỗ trợ xuất **hóa đơn điện tử** và đầy đủ chứng từ (**Hợp Đồng / Báo Giá / Biên Bản Bàn Giao / Biên Bản Nghiệm Thu**). Kế toán hỗ trợ xuất hóa đơn sau khi đơn hàng hoàn tất.
+  - Tất cả đơn hàng chịu thuế GTGT (VAT) **5%**. Shop hỗ trợ xuất **hóa đơn điện tử** và đầy đủ chứng từ (**Hợp Đồng / Báo Giá / Biên Bản Bàn Giao / Biên Bản Nghiệm Thu**). Sau khi hoàn tất đơn, khách liên hệ **Zalo kế toán `0935131510`** để được hỗ trợ thủ tục hóa đơn.
   - Khi khách hỏi xuất hóa đơn VAT, hướng dẫn gửi **mã số thuế công ty** và **email nhận hóa đơn** (shop gửi hóa đơn nháp trước, khách xác nhận rồi kế toán ký gửi email).
 - **Phụ kiện đi kèm:** Tùy từng mẫu sản phẩm; shop luôn liệt kê rõ thành phần bộ sản phẩm và khoản phí (nếu có) trước khi chốt đơn.

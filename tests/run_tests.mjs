@@ -221,7 +221,7 @@ try {
   const BASE_URL = `http://127.0.0.1:${TEST_PORT}`;
   const proc = spawn(process.execPath, ['--no-warnings', 'test_local.mjs'], {
     cwd: WORKSPACE,
-    env: { ...process.env, PORT: String(TEST_PORT), SAND_SKIP_DOTENV_SUPABASE: '1' },
+    env: { ...process.env, PORT: String(TEST_PORT), SAND_SKIP_DOTENV_SUPABASE: '1', SAND_FB_VERIFY_TOKEN: 'any', SAND_FB_LIVE_SEND: 'false', SAND_FB_APP_SECRET: '' },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   await new Promise((resolve, reject) => {
@@ -1428,6 +1428,48 @@ try {
     assert.equal(rec88[1].role, 'model');
     clear88('unit-sb-mem-88');
     console.log('[PASS] 88. Supabase memory hydration, in-flight write sync & Gemini history role sanitization verified');
+
+    // 89. Issue 1: Apology / slow-reply ("sao hỏi hoài chưa rep") NEVER attaches unrelated product images
+    const jSlowRep = await postChat('slow-rep-89', 'sao hỏi hoài chưa rep vậy shop');
+    assert.equal(jSlowRep.status, 'replied');
+    assert.equal(jSlowRep.debug.queryMode, 'POLICY_OR_CHAT');
+    assert.equal(jSlowRep.imageUrls.length, 0, `Apology reply must have 0 images, got: ${JSON.stringify(jSlowRep.imageUrls)}`);
+    assert.ok(jSlowRep.replyText.includes('0934907714') && jSlowRep.replyText.includes('0708265807'), `Expected peak-season hotlines, got: ${jSlowRep.replyText}`);
+    const sanApol = parseAndSanitizeReply({
+      rawReply: JSON.stringify({ message: 'Dạ Sand Outfit xin lỗi vì đã để bạn chờ ạ.', image_urls: [] }),
+      preJson: { queryMode: 'RAG_TOP5', top5Products: [{ full_img: 'https://cdn.hstatic.net/random1.jpg' }] },
+      threadId: 'apol-san-89',
+      stateFile: TEMP_STATE
+    });
+    assert.equal(sanApol.image_urls.length, 0, 'Apology text must never get auto-attached RAG_TOP5 images');
+    console.log('[PASS] 89. Zero unrelated images on apology/slow-reply ("sao hỏi hoài chưa rep") & parseAndSanitizeReply guard');
+
+    // 90. Issue 2: POLITE_HANDOFF prompt + newly synced 5-sheet Excel FAQ rules (Zalo kế toán 0935131510, first-time 10%/5%, Zalo cá nhân)
+    const { POLITE_HANDOFF_MESSAGE, matchTrainedFaq } = await import('../faq_training.mjs');
+    assert.ok(POLITE_HANDOFF_MESSAGE.includes('tiếp nhận thông tin') && POLITE_HANDOFF_MESSAGE.includes('phản hồi ngay'));
+    const p90 = buildAgentSystemPrompt({ queryMode: 'POLICY_OR_CHAT' }, {});
+    assert.ok(p90.includes('POLITE_HANDOFF'), 'Prompt must instruct POLITE_HANDOFF before muting on unknown cases');
+    assert.ok(matchTrainedFaq('Sau khi thuê muốn làm hóa đơn thì liên hệ ai')?.answer.includes('0935131510'));
+    assert.ok(matchTrainedFaq('Khách thuê lần đầu được giảm giá thế nào')?.answer.includes('10%') && matchTrainedFaq('Khách thuê lần đầu được giảm giá thế nào')?.answer.includes('5%'));
+    assert.ok(matchTrainedFaq('Có thể được nhân viên tư vấn tiếp qua Zalo cá nhân không')?.answer.includes('Zalo cá nhân'));
+    assert.ok(matchTrainedFaq('Trang phục có giống hình không')?.answer.includes('ảnh chụp thực tế'));
+    console.log('[PASS] 90. POLITE_HANDOFF & full 5-sheet Excel FAQ coverage verified');
+
+    // 91. Issue 3: Compound message with product + quantity ("cần thuê ... 10 bộ") acknowledges qty & NEVER asks "mấy bộ / số lượng" again
+    clearMemory('comp-qty-91a');
+    clearMemory('comp-qty-91b');
+    const jCompIntake = await postChat('comp-qty-91a', 'mẫu này còn hàng không shop, mình cần 10 bộ');
+    assert.equal(jCompIntake.status, 'replied');
+    assert.equal(jCompIntake.debug.fastPathType, 'SMART_INTAKE_ASK');
+    assert.ok(jCompIntake.replyText.includes('10 bộ'), `Expected bot to acknowledge "10 bộ", got: ${jCompIntake.replyText}`);
+    assert.ok(!/số lượng cần thuê|cần thuê mấy bộ/i.test(jCompIntake.replyText), `Must NOT ask quantity again when customer already said 10 bộ: ${jCompIntake.replyText}`);
+
+    const jCompCatalog = await postChat('comp-qty-91b', 'mình cần thuê áo dài đỏ 10 bộ');
+    assert.equal(jCompCatalog.status, 'replied');
+    assert.ok(jCompCatalog.replyText.includes('10 bộ'), `Expected catalog reply to acknowledge "10 bộ", got: ${jCompCatalog.replyText}`);
+    const p91 = buildAgentSystemPrompt({ queryMode: 'RAG_TOP5', extractedBooking: { qty: '10 bộ', date: '', size: '' } }, {});
+    assert.ok(p91.includes('THÔNG TIN KHÁCH ĐÃ CUNG CẤP SẴN') && p91.includes('10 bộ'));
+    console.log('[PASS] 91. Compound product+quantity ("10 bộ") acknowledged without re-asking quantity');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

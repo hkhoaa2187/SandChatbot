@@ -384,7 +384,9 @@ export function parseAndSanitizeReply({ rawReply, preJson = {}, threadId = '', m
     imageUrls = [];
   }
 
-  if ((preJson.queryMode === 'RAG_TOP5' || preJson.hasUserImage === true) && preJson.queryMode !== 'NON_OUTFIT_IMAGE' && preJson.queryMode !== 'SMART_INTAKE_ASK' && imageUrls.length === 0 && Array.isArray(preJson.top5Products) && preJson.top5Products.length > 0) {
+  const looksLikeApologyOrPolicy = /(?:xin\s+lỗi|tiếp\s+nhận\s+thông\s+tin|phản\s+hồi\s+chậm|mong\s+(?:bạn|khách)\s+thông\s+cảm|gọi\s+hotline|gửi\s+mã\s+đơn)/i.test(messageText);
+  const mentionsCatalogOrItem = /(?:\b1\.\s|\b\d+k\b|sandoutfit\.com\/products|mẫu|bộ|set|áo|váy|đầm)/i.test(messageText);
+  if ((preJson.queryMode === 'RAG_TOP5' || preJson.hasUserImage === true) && preJson.queryMode !== 'POLICY_OR_CHAT' && preJson.queryMode !== 'NON_OUTFIT_IMAGE' && preJson.queryMode !== 'SMART_INTAKE_ASK' && !looksLikeApologyOrPolicy && mentionsCatalogOrItem && imageUrls.length === 0 && Array.isArray(preJson.top5Products) && preJson.top5Products.length > 0) {
     imageUrls = [...new Set(preJson.top5Products.map(p => normalizeImageUrl(p.full_img)).filter(Boolean))].slice(0, 4);
   }
   if (!messageText) {
@@ -476,12 +478,20 @@ export function buildAgentSystemPrompt(preJson, channelPolicy = {}) {
   const historySummaryBlock = preJson.recentHistorySummary
     ? `\n=== LỊCH SỬ TIN NHẮN GẦN NHẤT CỦA KHÁCH NÀY (BẮT BUỘC GHI NHỚ NGỮ CẢNH) ===\n${preJson.recentHistorySummary}\n`
     : '';
+  const bk = preJson.extractedBooking || {};
+  const bookingProvidedParts = [];
+  if (bk.qty) bookingProvidedParts.push(`- Số lượng khách đã báo: ${bk.qty}`);
+  if (bk.date) bookingProvidedParts.push(`- Ngày lấy/sử dụng khách đã báo: ${bk.date}`);
+  if (bk.size) bookingProvidedParts.push(`- Size/số đo khách đã báo: ${bk.size}`);
+  const bookingContextBlock = bookingProvidedParts.length > 0
+    ? `\n=== THÔNG TIN KHÁCH ĐÃ CUNG CẤP SẴN TRONG TIN NHẮN (TUYỆT ĐỐI KHÔNG HỎI LẠI) ===\n${bookingProvidedParts.join('\n')}\n-> BẮT BUỘC ghi nhận thông tin trên trong câu trả lời và CHỈ hỏi thông tin còn thiếu (tuyệt đối KHÔNG hỏi lại "cần thuê mấy bộ / số lượng bao nhiêu" nếu khách đã báo số lượng, KHÔNG hỏi lại "ngày mấy lấy" nếu khách đã báo ngày).\n`
+    : '';
   return `=== KIẾN THỨC NỀN: QUY TẮC ỨNG XỬ & SKILL TƯ VẤN (skill.md) ===
 ${preJson.skillMd || ''}
 
 === KIẾN THỨC NỀN: THÔNG TIN DOANH NGHIỆP & CHÍNH SÁCH (data_company.md) ===
 ${preJson.dataCompanyMd || ''}
-${faqHintBlock}${historySummaryBlock}
+${faqHintBlock}${historySummaryBlock}${bookingContextBlock}
 
 === NGỮ CẢNH RAG TỪ KHO & WEBSITE ===
 - queryMode: ${preJson.queryMode}
@@ -503,7 +513,7 @@ ${preJson.top5ProductsJson || '[]'}
    - Chỉ được dùng NGUYÊN VĂN url/ảnh từ matchedCollections, browseUrl, hoặc full_url / full_img từ top5ProductsJson.
    - TUYỆT ĐỐI KHÔNG tự suy đoán hay bịa giá, bịa size, bịa số lượng tồn kho, bịa chất liệu, bịa chính sách, hoặc tự ghép ảnh/thông tin không có thật trong dữ liệu được cung cấp.
 2. XỬ LÝ THEO queryMode:
-   - Nếu queryMode === "GENERAL_CATEGORY": Dùng đúng link đầu tiên trong matchedCollections. Trả lời ngắn gọn tự nhiên kèm link và hỏi số lượng + ngày lấy. Để "image_urls": [].
+   - Nếu queryMode === "GENERAL_CATEGORY": Dùng đúng link đầu tiên trong matchedCollections. Trả lời ngắn gọn tự nhiên kèm link và CHỈ hỏi thêm thông tin còn thiếu (ngày lấy, hoặc số lượng nếu khách chưa báo). Để "image_urls": [].
    - Nếu queryMode === "RAG_TOP5": Liệt kê ngắn gọn tối đa 4 mẫu theo đúng dạng:
      1. [sn] — [gp]
      2. [sn] — [gp]
@@ -511,14 +521,15 @@ ${preJson.top5ProductsJson || '[]'}
      Kèm lời mời: "ưng mẫu nào nhắn số 1-4 em gửi link chi tiết${preJson.hasMore ? ', hoặc nhắn xem thêm để xem tiếp nha' : ' nha'}"${(channelPolicy?.allowExternalLinks !== false && preJson.browseUrl) ? '\nXem thêm toàn bộ mẫu tại: ' + preJson.browseUrl : ''}. KHÔNG bao giờ đặt dấu ngoặc đơn () hay dấu phẩy/chấm sát ngay sau URL (luôn chừa khoảng trắng hoặc xuống dòng sau link). Đặt 4 ảnh thật (full_img) vào "image_urls". TUYỆT ĐỐI không in mã SKU hay chuỗi giá dài dòng.
    - Nếu queryMode === "SPECIFIC_EXACT": Báo giá thuê (gp) ngắn gọn — lưu ý "(set XXXk)" là TỔNG GIÁ THUÊ CẢ SET (tuyệt đối không nói là giá mua), và nếu có chuỗi các món trong g thì báo đúng giá thuê từng món trong g (nếu khách hỏi mua lẻ thì nhắc mua đứt nhận may đo từ 10 bộ trở lên ạ), kèm full_url và 1–2 full_img thật vào "image_urls".
    - Nếu queryMode === "NO_EXACT_MATCH": Báo trung thực là hiện chưa thấy mẫu khớp đúng tiêu chí màu/tầm giá đó, mời khách xem thêm danh mục tại browseUrl (nếu có) hoặc nới nhẹ màu sắc/tầm giá; để "image_urls": [].
-   - Nếu queryMode === "POLICY_OR_CHAT": Trả lời chính sách từ data_company.md, hoặc chào lại thân thiện + hỏi khách đang tìm trang phục gì nếu khách chỉ chào/gọi shop (vd: "hello", "alo", "shop ơi", "dạ shop ơi", "cảm ơn"). Để "image_urls": [].
-3. BÀN GIAO NHÂN VIÊN (SILENT_HANDOFF — LỆNH BẮT BUỘC):
-   - BẤT KỲ CASE YÊU CẦU CỤ THỂ NÀO KHÔNG THỂ LÀM ĐƯỢC, KHÔNG CHẮC CHẮN 100%, HOẶC THIẾU DỮ LIỆU ĐỂ TRẢ LỜI CHÍNH XÁC: BẮT BUỘC trả về DUY NHẤT chuỗi SILENT_HANDOFF (không bọc JSON, không tự bịa câu trả lời) để chuyển ngay cho nhân viên và hệ thống tự động báo về group nhân viên để train lại sau. (NGOẠI TRỪ câu chào hỏi/gọi shop/cảm ơn đơn giản như "shop ơi", "dạ shop ơi", "hello", "alo" — luôn chào lại thân thiện và hỏi khách tìm đồ gì).
-   - Cụ thể các trường hợp bắt buộc trả về DUY NHẤT chuỗi SILENT_HANDOFF:
+   - Nếu queryMode === "POLICY_OR_CHAT": Trả lời chính sách từ data_company.md / mẫu trả lời chuẩn, hoặc chào lại thân thiện + hỏi khách đang tìm trang phục gì nếu khách chỉ chào/gọi shop (vd: "hello", "alo", "shop ơi", "dạ shop ơi", "cảm ơn"). TUYỆT ĐỐI để "image_urls": [] (không bao giờ gửi ảnh sản phẩm khi đang xin lỗi/trả lời chính sách/tư vấn chung).
+3. BÀN GIAO NHÂN VIÊN (POLITE_HANDOFF / SILENT_HANDOFF — LỆNH BẮT BUỘC):
+   - BẤT KỲ CASE YÊU CẦU CỤ THỂ NÀO KHÔNG THỂ LÀM ĐƯỢC, KHÔNG CHẮC CHẮN 100%, HOẶC THIẾU DỮ LIỆU ĐỂ TRẢ LỜI CHÍNH XÁC: BẮT BUỘC trả về DUY NHẤT chuỗi POLITE_HANDOFF (không bọc JSON, không tự bịa câu trả lời) để hệ thống gửi câu tiếp nhận khôn khéo cho khách trước khi tắt bot và chuyển nhân viên + báo group nhân viên train lại sau. (NGOẠI TRỪ câu chào hỏi/gọi shop/cảm ơn đơn giản như "shop ơi", "dạ shop ơi", "hello", "alo" — luôn chào lại thân thiện và hỏi khách tìm đồ gì).
+   - Trả về DUY NHẤT chuỗi SILENT_HANDOFF cho các trường hợp check kho/giữ đồ/đặt cọc đã đủ ngày + số lượng, hoặc khách gửi ảnh không khớp/link ngoài.
+   - Cụ thể các trường hợp bắt buộc bàn giao nhân viên:
      * Khách đã cung cấp ngày lấy + số lượng để check kho/giữ đồ/đặt cọc.
      * Khách hỏi thêm ảnh thật, góc chụp khác, cận cảnh của mẫu đang xem hoặc hỏi chi tiết/size/độ tuổi cụ thể của mẫu mà dữ liệu không ghi rõ.
      * Khách gửi ảnh tìm mẫu nhưng matchedCount === 0.
-     * Ship tỉnh, đặt may/mua sỉ >= 10 bộ, chiết khấu đoàn, khiếu nại, phụ kiện lẻ không có giá, hoặc đổi trả/đổi size.
+     * Ship tỉnh ngoài bảng giá chuẩn, đặt may/mua sỉ >= 10 bộ, chiết khấu đoàn, khiếu nại, phụ kiện lẻ không có giá, hoặc đổi trả/đổi size.
      * Khách gửi link video/mạng xã hội ngoài (YouTube, TikTok, Facebook...), nhờ phối đồ theo bài hát/clip, hoặc bất kỳ câu hỏi nào nằm ngoài phạm vi data_company.md và top5ProductsJson mà bot không thể tự xử lý chính xác.
 4. ĐỊNH DẠNG JSON ĐẦU RA BẮT BUỘC (khi bot tự trả lời):
    {
@@ -1274,9 +1285,17 @@ const __prefilterOut = items.map(item => {
     /(?:book\s+ship|dat\s+ship|goi\s+ship|goi\s+grab|dat\s+grab|book\s+grab|ship\s+(?:qua\s+)?lay|lay\s+do.*ship|giao\s+di|ship\s+di)/i.test(normRawOnly) &&
     !/(?:bao\s+nhieu|phi\s+ship|tinh\s+phi|gia\s+ship|co\s+ship.*khong|co\s+giao.*khong)/i.test(normRawOnly);
   const hasForceHandoff = hasExternalNonShopLink || hasCustomStylingOrChoreo || hasExchangeOrReturnIssue || hasProvincialShip || asksPickupShippingHandoff || asksMoreSamplePhotos || (tailorMatch && (tailorQty === null || tailorQty >= 10)) || /(?:chiết\s+khấu|khiếu\s+nại)/i.test(rawLower);
-  const hasQtySignal = /(?:\b\d+\s*(?:bộ|bo|cái|cai|chiếc|chiec|đôi|doi|set|cặp|cap|đồ|do|người|nguoi)\b|\b(?:so\s+luong|sl)\s*:?\s*\d+\b|\bmột\s+(?:bộ|cặp|đôi|set)\b|\bchỉ\s+1\b)/i.test(normRawOnly);
-  const hasDateSignal = /(?:ngay\s*\d+|mung\s*\d+|thu\s*[2-7]|chu\s*nhat|cuoi\s*tuan|hom\s*nay|ngay\s*mai|ngay\s*mot|\bmai\b|\bmot\b|tuan\s*sau|tuan\s*toi|thang\s*\d+|\d{1,2}\s*[\/\-]\s*\d{1,2})/i.test(normRawOnly);
-  const hasSizeOrMeasureSignal = /(?:\bsize\b|\b\d{1,3}\s*(?:kg|cm)\b|\b1m\d{1,2}\b|\b(?:cao|nang)\s+\d)/i.test(normRawOnly);
+  const qtyMatch = rawTextOnly.match(/(?:\b\d+\s*(?:bộ|bo|cái|cai|chiếc|chiec|đôi|doi|set|cặp|cap|đồ|do|người|nguoi)|\b(?:số\s+lượng|so\s+luong|sl)\s*:?\s*\d+|\bmột\s+(?:bộ|cặp|đôi|set)|\bchỉ\s+1)(?=\s|$|[.,!?;:])/i);
+  const dateMatch = rawTextOnly.match(/(?:ngày\s*\d+(?:\s*[\/\-]\s*\d+)?|mùng\s*\d+|thứ\s*[2-7]|chủ\s*nhật|cuối\s*tuần|hôm\s*nay|ngày\s*mai|ngày\s*mốt|\bmai|\bmốt|tuần\s*sau|tuần\s*tới|tháng\s*\d+|\d{1,2}\s*[\/\-]\s*\d{1,2})(?=\s|$|[.,!?;:])/i);
+  const sizeMatch = rawTextOnly.match(/(?:\bsize\s*[a-z0-9]{1,4}|\b\d{1,3}\s*(?:kg|cm)|\b1m\d{1,2}|\b(?:cao|nặng|nang)\s+\d+[^\s,.;]*)(?=\s|$|[.,!?;:])/i);
+  const extractedBooking = {
+    qty: qtyMatch ? qtyMatch[0].trim() : '',
+    date: dateMatch ? dateMatch[0].trim() : '',
+    size: sizeMatch ? sizeMatch[0].trim() : ''
+  };
+  const hasQtySignal = Boolean(extractedBooking.qty) || /(?:\b\d+\s*(?:bộ|bo|cái|cai|chiếc|chiec|đôi|doi|set|cặp|cap|đồ|do|người|nguoi)\b|\b(?:so\s+luong|sl)\s*:?\s*\d+\b|\bmột\s+(?:bộ|cặp|đôi|set)\b|\bchỉ\s+1\b)/i.test(normRawOnly);
+  const hasDateSignal = Boolean(extractedBooking.date) || /(?:ngay\s*\d+|mung\s*\d+|thu\s*[2-7]|chu\s*nhat|cuoi\s*tuan|hom\s*nay|ngay\s*mai|ngay\s*mot|\bmai\b|\bmot\b|tuan\s*sau|tuan\s*toi|thang\s*\d+|\d{1,2}\s*[\/\-]\s*\d{1,2})/i.test(normRawOnly);
+  const hasSizeOrMeasureSignal = Boolean(extractedBooking.size) || /(?:\bsize\b|\b\d{1,3}\s*(?:kg|cm)\b|\b1m\d{1,2}\b|\b(?:cao|nang)\s+\d)/i.test(normRawOnly);
   const isCalcQuestionOnly = /(?:het\s+bao\s+nhieu|tinh\s+tien|tong\s+(?:cong|tien|het)|bao\s+nhieu\s+tien|tinh\s+ca\s+vat)/i.test(normRawOnly);
   const hasDirectAvailWithQtyDate = hasQtySignal && hasDateSignal && !isCalcQuestionOnly && /(?:có\s+không|có\s+ko|còn|đặt|thuê|lấy|giữ|check)/i.test(rawLower);
   const hasQtyAndSizeOrder = hasQtySignal && hasSizeOrMeasureSignal && !isCalcQuestionOnly;
@@ -1342,7 +1361,16 @@ const __prefilterOut = items.map(item => {
     }
     const imgs = exactV ? (exactV.imgs && exactV.imgs.length ? exactV.imgs : (exactV.full_img ? [exactV.full_img] : [])).slice(0, 2) : [];
     const prefixInfo = exactV ? `dạ mẫu ${exactV.sn} giá thuê ${exactV.gp} — xem tại ${exactV.full_url} — ` : 'dạ ';
-    const askMsg = `${prefixInfo}để em báo kho check lịch chính xác bạn cho em xin ngày lấy đồ, số lượng cần thuê và size (chiều cao/cân nặng) nha ạ`;
+    let askMsg = '';
+    if (hasQtySignal && !hasDateSignal) {
+      const ackQty = extractedBooking.qty ? `shop đã ghi nhận bạn cần ${extractedBooking.qty} rồi ạ, ` : '';
+      askMsg = `${prefixInfo}${ackQty}để em báo kho check lịch chính xác bạn cho em xin thêm ngày lấy đồ${hasSizeOrMeasureSignal ? '' : ' và size (chiều cao/cân nặng)'} nha ạ`;
+    } else if (hasDateSignal && !hasQtySignal) {
+      const ackDate = extractedBooking.date ? `shop đã ghi nhận lịch ${extractedBooking.date} rồi ạ, ` : '';
+      askMsg = `${prefixInfo}${ackDate}để em báo kho check lịch chính xác bạn cho em xin thêm số lượng cần thuê${hasSizeOrMeasureSignal ? '' : ' và size (chiều cao/cân nặng)'} nha ạ`;
+    } else {
+      askMsg = `${prefixInfo}để em báo kho check lịch chính xác bạn cho em xin ngày lấy đồ, số lượng cần thuê và size (chiều cao/cân nặng) nha ạ`;
+    }
     setPendingHandoff(threadId, { need: exactV ? `${rawTextOnly} [Mẫu: ${exactV.sku} ${exactV.sn}]` : rawTextOnly });
     const fastOut = JSON.stringify({ message: askMsg, image_urls: imgs });
     return {
@@ -2219,7 +2247,7 @@ const __prefilterOut = items.map(item => {
   }
 
   const isPolicyQuery = detectedTypes.length === 0 && detectedSkus.length === 0 && detectedMaterials.length === 0 && detectedColors.length === 0 && (
-    /(?:dia\s+chi|o\s+dau|cho\s+nao|chi\s+nhanh|khu\s+vuc\s+nao|gio\s+mo\s+cua|mo\s+cua.*may\s+gio|may\s+gio|dong\s+cua|ngoai\s+gio|quy\s+dinh|the\s+chan|dat\s+coc|tien\s+coc|cu\s+phap|chuyen\s+khoan|5\s*tieng|phu\s+thu|tre\s+\d*\s*ngay|(?:lay|thue|giu|muon|qua)\s+\d+\s*ngay|(?:duoc|toi\s+da|thue\s+duoc|mot\s+lan)\s+may\s+ngay|bao\s+nhieu\s+ngay|tra\s+(?:cham|tre)|qua\s+han|giat\s+ui|tu\s+giat|lam\s+rach|dinh\s+ban|hu\s+hong|den\s+bu|doi\s+size|bang\s+size|hoa\s+don|vat|hop\s+dong|chung\s+tu|hotline|so\s+dien\s+thoai|sdt|lien\s+he|giao\s+qua|giao\s+hang|giao\s+dung\s+gio|giao\s+tre|book\s+ship|phi\s+ship|grab|ahamove|xanh\s+sm|ship\s+(?:qua\s+)?(?:quan|noi\s+thanh|hcm|sai\s+gon)|gia\s+thue\s+bao\s+nhieu|thue\s+1\s+ngay|thue\s+24\s*(?:h|gio)|goi\s+thue\s+24|huy\s+don|huy\s+duoc|co\s+huy|hoan\s+coc|hoan\s+lai|hoan\s+tien|feedback|uu\s+dai|khuyen\s+mai|gia\s+(?:shop\s+)?(?:hoi\s+)?cao|mac\s+qua|dat\s+qua|shop\s+khac.*re\s+hon|xin\s+giam\s+gia|suy\s+nghi\s+them|phan\s+van|giu\s+do.*chua\s+coc|nho\s+nguoi\s+khac\s+nhan|cao\s+diem|phan\s+hoi\s+cham|rep\s+cham|cam\s+on|thank)/i.test(chatNorm) ||
+    /(?:dia\s+chi|o\s+dau|cho\s+nao|chi\s+nhanh|khu\s+vuc\s+nao|gio\s+mo\s+cua|mo\s+cua.*may\s+gio|may\s+gio|dong\s+cua|ngoai\s+gio|quy\s+dinh|the\s+chan|dat\s+coc|tien\s+coc|cu\s+phap|chuyen\s+khoan|5\s*tieng|phu\s+thu|tre\s+\d*\s*ngay|(?:lay|thue|giu|muon|qua)\s+\d+\s*ngay|(?:duoc|toi\s+da|thue\s+duoc|mot\s+lan)\s+may\s+ngay|bao\s+nhieu\s+ngay|tra\s+(?:cham|tre)|qua\s+han|giat\s+ui|tu\s+giat|lam\s+rach|dinh\s+ban|hu\s+hong|den\s+bu|doi\s+size|bang\s+size|hoa\s+don|vat|hop\s+dong|chung\s+tu|hotline|so\s+dien\s+thoai|sdt|lien\s+he|giao\s+qua|giao\s+hang|giao\s+dung\s+gio|giao\s+tre|book\s+ship|phi\s+ship|grab|ahamove|xanh\s+sm|ship\s+(?:qua\s+)?(?:quan|noi\s+thanh|hcm|sai\s+gon)|gia\s+thue\s+bao\s+nhieu|thue\s+1\s+ngay|thue\s+24\s*(?:h|gio)|goi\s+thue\s+24|huy\s+don|huy\s+duoc|co\s+huy|hoan\s+coc|hoan\s+lai|hoan\s+tien|feedback|uu\s+dai|khuyen\s+mai|gia\s+(?:shop\s+)?(?:hoi\s+)?cao|mac\s+qua|dat\s+qua|shop\s+khac.*re\s+hon|xin\s+giam\s+gia|suy\s+nghi\s+them|phan\s+van|giu\s+do.*chua\s+coc|nho\s+nguoi\s+khac\s+nhan|cao\s+diem|phan\s+hoi\s+cham|rep\s+cham|chua\s+(?:thay\s+)?(?:tra\s+loi|rep)|khong\s+(?:thay\s+)?(?:tra\s+loi|rep)|hoi\s+hoai|nhan\s+hoai|nhan\s+nhieu\s+lan|doi\s+lau|cho\s+lau|can\s+gap|don\s+gap|ho\s+tro\s+gap|zalo\s+ca\s+nhan|giong\s+hinh|co\s+video|phan\s+anh\s+dich\s+vu|cam\s+on|thank)/i.test(chatNorm) ||
     (/\b\d{1,2}h\b/i.test(chatNorm) && /(?:mo|cua|shop|don|lam\s+viec)/i.test(chatNorm))
   );
 
@@ -2241,8 +2269,13 @@ const __prefilterOut = items.map(item => {
       const simBrowseUrl = colHits[0]?.url || exactV.full_url;
       const imgs = (exactV.imgs && exactV.imgs.length ? exactV.imgs : (exactV.full_img ? [exactV.full_img] : [])).slice(0, 2);
       const buyNote = /\bmua\b/i.test(rawLower) ? ' còn mua đứt bên mình nhận may đo từ 10 bộ trở lên ạ' : '';
+      const askTail = hasQtySignal && !hasDateSignal
+        ? ` — shop đã ghi nhận bạn cần ${extractedBooking.qty || 'số lượng trên'}, bạn cho em xin ngày lấy đồ nha ạ`
+        : (hasDateSignal && !hasQtySignal
+            ? ` — shop đã ghi nhận lịch ${extractedBooking.date || 'trên'}, bạn cần thuê mấy bộ ạ`
+            : ' — bạn cần mấy bộ và ngày mấy lấy ạ');
       const fastOut = JSON.stringify({
-        message: `dạ mẫu ${exactV.sn} bên em giá ${exactV.p ? 'thuê ' : ''}${exactV.gp} nha bạn${availNote(exactV)}, xem chi tiết tại ${exactV.full_url}${buyNote} — bạn cần mấy bộ và ngày mấy lấy ạ`,
+        message: `dạ mẫu ${exactV.sn} bên em giá ${exactV.p ? 'thuê ' : ''}${exactV.gp} nha bạn${availNote(exactV)}, xem chi tiết tại ${exactV.full_url}${buyNote}${askTail}`,
         image_urls: imgs
       });
       saveSessionTopK(threadId, {
@@ -2457,6 +2490,7 @@ const __prefilterOut = items.map(item => {
       queryMode,
       hasMore,
       activeMemorySummary,
+      extractedBooking,
       priceRange,
       parentCollectionUrl,
       searchUrl,

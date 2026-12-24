@@ -8,6 +8,9 @@
  */
 import { stripDiacriticsForSearch } from './core_engine.mjs';
 
+export const POLITE_HANDOFF_MESSAGE =
+  'Dạ Sand xin tiếp nhận thông tin trên của bạn và sẽ phản hồi ngay sau khi kiểm tra thông tin ạ. Cám ơn bạn!';
+
 export const GREETING_TEMPLATE =
   'Chào bạn, Sand cung cấp dịch vụ BÁN & CHO THUÊ trang phục. Hiện Sand Outfit chỉ có chi nhánh tại TP.HCM nhưng shop nhận ship các tỉnh thành.\n' +
   'Website tham khảo mẫu và giá trang phục: www.sandoutfit.com\n' +
@@ -61,7 +64,7 @@ const FAQ_RULES = [
   {
     id: 'new_customer_promo',
     test: (n) => /(?:khach\s+(?:hang\s+)?moi|thue\s+lan\s+dau|khuyen\s+mai|uu\s+dai\s+gi)/i.test(n),
-    answer: 'Dạ hiện shop có chương trình ưu đãi dành cho khách hàng mới theo điều kiện áp dụng ạ. Bạn cho shop biết mẫu trang phục, số lượng cần thuê và mình đã từng thuê tại Sand Outfit chưa để shop kiểm tra ưu đãi phù hợp nhé!'
+    answer: 'Dạ theo chương trình ưu đãi cho khách thuê lần đầu của Sand: giảm 10% cho đơn thuê lần đầu có tổng bill trên 1 triệu đồng (khi đánh giá Google theo quy định chương trình); giảm 5% cho đơn thuê lần đầu có tổng bill dưới 1 triệu đồng (khi đánh giá Google 1 tài khoản) ạ. Bạn cho shop biết mẫu trang phục, số lượng và mình đã từng thuê tại Sand chưa để nhân viên kiểm tra điều kiện áp dụng hiện hành nhé!'
   },
   {
     id: 'transfer_syntax',
@@ -105,8 +108,113 @@ const FAQ_RULES = [
   },
   {
     id: 'peak_season_urgent',
-    test: (n) => /(?:cao\s+diem|phan\s+hoi\s+cham|rep\s+cham|chua\s+tra\s+loi|nhan\s+nhieu\s+lan|can\s+gap\s+lam|ho\s+tro\s+gap)/i.test(n),
-    answer: 'Dạ Sand Outfit xin lỗi vì đã để bạn chờ ạ. Hiện đợt cao điểm lượng tin nhắn tăng cao nên shop phản hồi chậm mong bạn thông cảm. Nếu cần hỗ trợ gấp bạn gọi hotline 093 490 7714 hoặc 0708 265 807, hoặc ghé trực tiếp shop 9h00 – 20h00 để được hỗ trợ ngay nhé!'
+    test: (n) => /(?:cao\s+diem|phan\s+hoi\s+cham|rep\s+cham|chua\s+(?:thay\s+)?(?:tra\s+loi|rep)|khong\s+(?:thay\s+)?(?:tra\s+loi|rep)|hoi\s+hoai|nhan\s+hoai|nhan\s+nhieu\s+lan|doi\s+lau|cho\s+lau|can\s+gap|don\s+gap|ho\s+tro\s+gap)/i.test(n),
+    answer: 'Dạ hiện tại trong đợt cao điểm lượng tin nhắn và khách quá tải nên Sand phản hồi chậm mong bạn thông cảm ạ. Nếu cần hỗ trợ gấp bạn gọi hotline 0934907714 hoặc 0708265807 hoặc đến shop trực tiếp trong khung giờ 9h – 20h để được hỗ trợ ngay nhé ạ!'
+  },
+  {
+    id: 'zalo_personal_handoff',
+    test: (n) => /(?:zalo\s+ca\s+nhan|tu\s+van.*qua\s+zalo|nhan\s+vien.*zalo)/i.test(n),
+    answer: 'Dạ bạn cho shop xin số điện thoại Zalo cá nhân để Sand chuyển nhân viên phụ trách tư vấn và hỗ trợ tiếp nhé!'
+  },
+  {
+    id: 'same_as_photo',
+    test: (n) => /(?:giong\s+hinh|co\s+giong\s+anh|hinh\s+tren\s+web.*thuc\s+te)/i.test(n),
+    answer: 'Dạ tất cả ảnh sản phẩm trên website là ảnh chụp thực tế ạ. Tuy nhiên, một số khác biệt nhỏ về ánh sáng hoặc cách phối có thể xuất hiện giữa ảnh và thực tế. Tất cả trang phục đều có trưng bày sẵn tại cửa hàng, bạn có thể ghé shop xem mẫu trực tiếp nhé!'
+  },
+  {
+    id: 'product_video',
+    test: (n) => /(?:co\s+video|xem\s+video|clip\s+san\s+pham)/i.test(n),
+    answer: 'Dạ nếu mẫu có video, shop sẽ gửi bạn xem thêm để dễ hình dung chất liệu và phom dáng ạ. Bạn chọn mẫu trang phục nào vậy ạ?'
+  },
+  {
+    id: 'rent_accessories_only',
+    test: (n) => /(?:thue\s+rieng\s+phu\s+kien|thue\s+le\s+phu\s+kien|chi\s+thue\s+phu\s+kien)/i.test(n),
+    answer: 'Dạ tùy loại phụ kiện và tình trạng sẵn có, shop sẽ kiểm tra và báo bạn phương án thuê riêng nhé!'
+  },
+  {
+    id: 'price_on_web_updated',
+    test: (n) => /(?:gia\s+tren\s+web.*cap\s+nhat|gia\s+web.*chinh\s+xac|gia\s+web.*dung\s+khong)/i.test(n),
+    answer: 'Dạ bạn gửi shop đường link hoặc ảnh mẫu nhé. Nhân viên sẽ kiểm tra lại giá và tình trạng hiện tại trước khi xác nhận để đảm bảo thông tin chính xác ạ.'
+  },
+  {
+    id: 'book_advance',
+    test: (n) => /(?:dat\s+truoc\s+(?:1|mot|\d+)\s+thang|dat\s+lich\s+truoc|dat\s+truoc\s+lau)/i.test(n),
+    answer: 'Dạ được ạ, bạn gửi mẫu, số lượng và ngày cần sử dụng để shop kiểm tra lịch. Đơn sẽ được xác nhận theo quy trình đặt thuê (cọc 50%) của shop ạ.'
+  },
+  {
+    id: 'change_rental_date',
+    test: (n) => /(?:doi\s+ngay\s+thue|doi\s+lich\s+thue|chuyen\s+ngay\s+thue)/i.test(n),
+    answer: 'Dạ bạn báo shop sớm ngày muốn thay đổi nhé. Shop sẽ kiểm tra lịch trống và điều kiện thay đổi của đơn đã xác nhận để phản hồi chính xác ạ.'
+  },
+  {
+    id: 'change_item_after_booking',
+    test: (n) => /(?:doi\s+mau\s+sau\s+khi\s+dat|da\s+dat.*doi\s+mau|doi\s+trang\s+phuc\s+da\s+chot)/i.test(n),
+    answer: 'Dạ shop sẽ kiểm tra tình trạng mẫu thay thế và tình trạng xử lý đơn hiện tại. Bạn gửi mã đơn và mẫu muốn đổi để nhân viên hỗ trợ theo chính sách nhé!'
+  },
+  {
+    id: 'how_to_know_confirmed',
+    test: (n) => /(?:lam\s+sao\s+biet.*da\s+duoc\s+giu|xac\s+nhan\s+giu\s+don|biet\s+don\s+da\s+giu)/i.test(n),
+    answer: 'Dạ khi đơn hoàn tất bước xác nhận và đặt cọc theo hướng dẫn, shop sẽ gửi lại thông tin xác nhận đơn cho bạn. Bạn vui lòng lưu tin nhắn xác nhận nhé!'
+  },
+  {
+    id: 'order_by_list',
+    test: (n) => /(?:dat\s+theo\s+danh\s+sach|gui\s+danh\s+sach|nhieu\s+mau\s+theo\s+list)/i.test(n),
+    answer: 'Dạ có ạ. Bạn gửi danh sách mẫu, size, số lượng và ngày sử dụng; shop sẽ hỗ trợ rà soát và xác nhận từng hạng mục ạ.'
+  },
+  {
+    id: 'confirm_qty_later',
+    test: (n) => /(?:bao\s+so\s+luong.*sau|chua\s+chot\s+so\s+luong|so\s+luong\s+du\s+kien)/i.test(n),
+    answer: 'Dạ bạn có thể gửi số lượng dự kiến trước để shop kiểm tra khả năng đáp ứng. Khi chốt đơn, hai bên cần xác nhận số lượng cuối cùng và tình trạng từng mẫu nhé!'
+  },
+  {
+    id: 'inspect_on_pickup',
+    test: (n) => /(?:kiem\s+tra\s+do\s+khi\s+nhan|check\s+do\s+khi\s+nhan)/i.test(n),
+    answer: 'Dạ có ạ. Khi nhận trang phục, bạn vui lòng kiểm tra số lượng, mẫu mã và tình trạng sản phẩm cùng nhân viên/đối chiếu thông tin bàn giao nhé!'
+  },
+  {
+    id: 'early_pickup',
+    test: (n) => /(?:nhan\s+truoc\s+ngay\s+su\s+dung|lay\s+do\s+truoc\s+ngay|lay\s+som\s+truoc)/i.test(n),
+    answer: 'Dạ được nếu lịch thuê và tình trạng trang phục cho phép ạ. Bạn cho shop biết ngày muốn nhận và ngày sử dụng để kiểm tra thời gian thuê phù hợp nhé!'
+  },
+  {
+    id: 'school_event_order',
+    test: (n) => /(?:nhan\s+don\s+truong\s+hoc|don\s+truong\s+hoc|van\s+nghe\s+truong|cong\s+ty.*truong\s+hoc)/i.test(n),
+    answer: 'Dạ có ạ! Sand Outfit nhận tư vấn trang phục cho trường học, công ty, văn nghệ, lễ hội, hội diễn và hoạt động ngoại khóa (có đầy đủ hợp đồng/báo giá/hóa đơn VAT). Bạn gửi chủ đề, số lượng và ngày diễn để shop lên phương án nhé!'
+  },
+  {
+    id: 'full_event_package',
+    test: (n) => /(?:tron\s+goi\s+trang\s+phuc|cung\s+cap\s+tron\s+goi|su\s+kien\s+tron\s+goi)/i.test(n),
+    answer: 'Dạ shop có thể tư vấn trang phục trọn gói theo chủ đề và số lượng ạ. Bạn gửi kịch bản/chủ đề, số người tham gia và ngân sách để shop đề xuất phương án nhé!'
+  },
+  {
+    id: 'dont_know_what_to_choose',
+    test: (n) => /(?:chua\s+biet\s+chon\s+mau|khong\s+biet\s+chon\s+gi|tu\s+van\s+tu\s+dau)/i.test(n),
+    answer: 'Dạ không sao ạ, shop hỗ trợ mình từ đầu nhé! Bạn cho shop biết chủ đề, số lượng người, độ tuổi và ngân sách dự kiến; shop sẽ gợi ý vài phương án dễ lựa chọn ạ.'
+  },
+  {
+    id: 'group_styling_advice',
+    test: (n) => /(?:phoi\s+do\s+theo\s+nhom|tu\s+van\s+phoi\s+nhom)/i.test(n),
+    answer: 'Dạ được ạ! Bạn gửi số lượng, độ tuổi, chủ đề và màu sắc mong muốn. Shop sẽ gợi ý cách phối để tổng thể nhóm hài hòa và phù hợp sân khấu nhé!'
+  },
+  {
+    id: 'service_complaint',
+    test: (n) => /(?:phan\s+anh\s+dich\s+vu|gop\s+y\s+dich\s+vu|khieu\s+nai\s+dich\s+vu)/i.test(n),
+    answer: 'Dạ Sand Outfit xin ghi nhận góp ý của bạn ạ. Bạn cho shop xin mã đơn, nội dung sự việc và cách liên hệ thuận tiện để quản lý kiểm tra và phản hồi sớm nhất nhé!'
+  },
+  {
+    id: 'fabric_care_advice',
+    test: (n) => /(?:tu\s+van\s+chat\s+lieu|cach\s+bao\s+quan)/i.test(n),
+    answer: 'Dạ có ạ. Bạn gửi mẫu đang quan tâm, shop sẽ tư vấn đặc điểm chất liệu và lưu ý khi mặc, sử dụng, bảo quản để hạn chế hư hỏng nhé!'
+  },
+  {
+    id: 'group_size_shortage',
+    test: (n) => /(?:kho\s+khong\s+du\s+(?:dung\s+)?size|khong\s+du\s+size\s+nhom|thieu\s+size)/i.test(n),
+    answer: 'Dạ Sand sẽ cố gắng tối ưu size theo thông tin khách cung cấp ạ. Nếu không đủ đúng size yêu cầu, shop có thể cân đối nhích lên 1 size và nhân viên phụ trách sẽ liên hệ trực tiếp để bạn xác nhận trước khi thay đổi nhé!'
+  },
+  {
+    id: 'tailoring_cannot_fulfill',
+    test: (n) => /(?:xuong\s+khong\s+(?:the\s+)?dap\s+ung|may\s+khong\s+kip)/i.test(n),
+    answer: 'Dạ nếu thời gian quá gấp hoặc nguyên phụ liệu không có sẵn khiến xưởng không thể đáp ứng, Sand sẽ thông báo sớm và mong bạn thông cảm. Shop sẵn sàng hỗ trợ tìm phương án trang phục sẵn phù hợp khác nếu có thể ạ!'
   },
 
   // === 3. BỘ 10 XỬ LÝ TỪ CHỐI (OBJECTION HANDLING) ===
@@ -158,6 +266,11 @@ const FAQ_RULES = [
     answer: 'Dạ không có chi ạ, Sand Outfit cảm ơn bạn nhiều! Chúc bạn có buổi biểu diễn/sự kiện thật thành công, cần tư vấn thêm mẫu đồ hay check lịch thuê bạn cứ nhắn shop nha!'
   },
   {
+    id: 'vat_invoice_contract',
+    test: (n) => /vat|hoa\s+don|hop\s+dong|bao\s+gia.*trinh\s+duyet|chung\s+tu/i.test(n),
+    answer: 'Dạ shop có hỗ trợ xuất hóa đơn điện tử (VAT 5%) và đầy đủ chứng từ (Hợp đồng / Báo giá / Biên bản bàn giao & nghiệm thu) ạ. Để xuất hóa đơn VAT, bạn cho shop xin mã số thuế công ty và email nhận hóa đơn — sau khi hoàn tất đơn, bạn liên hệ Zalo kế toán 0935131510 để được hỗ trợ thủ tục hóa đơn nhanh nhất nhé!'
+  },
+  {
     id: 'hotline',
     test: (n) => /hotline|so\s+dien\s+thoai|sdt|lien\s+he|goi\s+dien/i.test(n),
     answer: 'Dạ hotline/Zalo của Sand Outfit là 093 490 7714 – 0934 148 906 ạ, shop ở 195/9-11 Nguyễn Văn Thương, Phường Thạnh Mỹ Tây (P.25 cũ), Q. Bình Thạnh, TP.HCM (mở cửa 9h00 – 20h00 mỗi ngày) nha bạn!'
@@ -201,11 +314,6 @@ const FAQ_RULES = [
     id: 'shipping_inner_city',
     test: (n) => /giao\s+qua|giao\s+hang|phi\s+ship|ship\s+(?:qua\s+)?(?:quan|noi\s+thanh|hcm|sai\s+gon)|grab|ahamove|xanh\s+sm|noi\s+thanh|binh\s+thanh|tan\s+binh|thu\s+duc|go\s+vap|phu\s+nhuan|tan\s+phu|binh\s+tan/i.test(n),
     answer: 'Dạ nội thành TP.HCM shop có hỗ trợ book ship hỏa tốc Grab / Ahamove / Xanh SM ạ: khách chuyển khoản đủ 100% tiền thuê + tiền thế chân rồi shop book ship (phí ship khách chịu cả 2 chiều đi và về). Tiền thế chân sẽ được hoàn trong 24h sau khi shop nhận đủ trang phục ạ!'
-  },
-  {
-    id: 'vat_invoice_contract',
-    test: (n) => /vat|hoa\s+don|hop\s+dong|bao\s+gia.*trinh\s+duyet|chung\s+tu/i.test(n),
-    answer: 'Dạ shop có hỗ trợ xuất hóa đơn điện tử (VAT 5%) và đầy đủ chứng từ (Hợp đồng / Báo giá / Biên bản bàn giao & nghiệm thu) ạ. Để xuất hóa đơn VAT, bạn cho shop xin mã số thuế công ty và email nhận hóa đơn — shop gửi hóa đơn nháp xác nhận rồi kế toán ký gửi email sau khi hoàn tất đơn nhé!'
   },
   {
     id: 'contract_deposit_process',

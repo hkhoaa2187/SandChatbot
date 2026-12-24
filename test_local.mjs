@@ -38,7 +38,7 @@ import {
 } from './core_engine.mjs';
 import { createThreadBatchQueue, createQuoteContextMap } from './batch_queue.mjs';
 import { CONNECTORS, PLATFORM_LIST, getConnector, getChannelPolicy } from './connectors/index.mjs';
-import { matchTrainedFaq, GREETING_TEMPLATE } from './faq_training.mjs';
+import { matchTrainedFaq, GREETING_TEMPLATE, POLITE_HANDOFF_MESSAGE } from './faq_training.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -133,8 +133,12 @@ function generateMockAiOutput(userText, preJson, { hasUserImage, mockPhotoType, 
   if (mode === 'GENERAL_CATEGORY' && cols.length > 0) {
     const col = cols[0];
     const typeLabel = (preJson.detectedKeywords?.types?.[0] || col.title || 'mẫu này').toLowerCase();
+    const bk = preJson.extractedBooking || {};
+    const qtyAck = bk.qty
+      ? ` Shop đã ghi nhận bạn cần ${bk.qty} rồi ạ, bạn nhắn thêm ${bk.date ? 'màu sắc/mẫu ưng ý' : 'ngày lấy đồ và màu sắc/tầm giá'} để em lọc mẫu sát nhất nha`
+      : ' hoặc nhắn thêm màu sắc/tầm giá để em lọc mẫu sát nhất nha';
     return JSON.stringify({
-      message: `dạ bên mình có rất nhiều mẫu ${typeLabel} như thế này ạ. Bạn có thể xem trực tiếp trên link này nha ${col.url} hoặc nhắn thêm màu sắc/tầm giá để em lọc mẫu sát nhất nha`,
+      message: `dạ bên mình có rất nhiều mẫu ${typeLabel} như thế này ạ. Bạn có thể xem trực tiếp trên link này nha ${col.url}${qtyAck}`,
       image_urls: []
     });
   }
@@ -155,9 +159,13 @@ function generateMockAiOutput(userText, preJson, { hasUserImage, mockPhotoType, 
     const lines = top4.map((p, i) => `${i + 1}. ${p.sn || makeShortName(p.n)} — ${p.gp || makeShortPrice(p)}`);
     const moreHint = preJson.hasMore ? ', hoặc nhắn "xem thêm" để xem tiếp nha' : ' nha';
     const buyNote = /\bmua\b/i.test(t) ? '\n(lưu ý mua đứt/may đo bên em nhận từ 10 bộ trở lên ạ)' : '';
+    const bk = preJson.extractedBooking || {};
+    const qtyNote = bk.qty
+      ? `\n(shop đã ghi nhận bạn cần ${bk.qty}${bk.date ? ` ngày ${bk.date}` : ''}, chọn được mẫu ưng bạn nhắn ${bk.date ? 'số mẫu' : 'số mẫu + ngày lấy'} để shop check kho nha)`
+      : '';
     const linkTail = browseUrl ? `\nXem thêm toàn bộ mẫu tại: ${browseUrl}` : '';
     return JSON.stringify({
-      message: `${header}\n${lines.join('\n')}\nưng mẫu nào nhắn số 1-${imgs.length} em gửi link chi tiết${moreHint}${buyNote}${linkTail}`,
+      message: `${header}\n${lines.join('\n')}\nưng mẫu nào nhắn số 1-${imgs.length} em gửi link chi tiết${moreHint}${buyNote}${qtyNote}${linkTail}`,
       image_urls: imgs
     });
   }
@@ -681,10 +689,22 @@ async function handleTurn(payload) {
     { stateFile: STATE_FILE, staticStore }
   );
 
-  // Attach trained FAQ hint for Live Gemini API when queryMode is POLICY_OR_CHAT
-  if (preJson.queryMode === 'POLICY_OR_CHAT') {
+  // Enforce trained FAQ / objection / apology routing when no garment type/SKU was requested
+  // Prevents random product images from leaking onto apology/FAQ/support messages (e.g. "sao hỏi hoài chưa rep")
+  if (!hasUserImage && !preJson.fastPathReply) {
     const trainedHit = matchTrainedFaq(rawUserText);
-    if (trainedHit) {
+    const hasExplicitGarment = Boolean(
+      (preJson.detectedKeywords?.skus?.length > 0) ||
+      (preJson.detectedKeywords?.types?.length > 0) ||
+      (preJson.detectedKeywords?.colors?.length > 0)
+    );
+    if (trainedHit && (preJson.queryMode === 'POLICY_OR_CHAT' || !hasExplicitGarment)) {
+      preJson.queryMode = 'POLICY_OR_CHAT';
+      preJson.matchedCount = 0;
+      preJson.topProducts = [];
+      preJson.top5Products = [];
+      preJson.topProductsJson = '[]';
+      preJson.top5ProductsJson = '[]';
       preJson.trainedFaqId = trainedHit.id;
       preJson.trainedFaqHint = trainedHit.answer;
     }
@@ -732,10 +752,16 @@ async function handleTurn(payload) {
             if (!hasHandoffInText) {
               const imgs = (exactItem.imgs && exactItem.imgs.length ? exactItem.imgs : (exactItem.full_img ? [exactItem.full_img] : [])).slice(0, 2);
               const buyNote = /\bmua\b/i.test(rawUserText) ? ' còn mua đứt bên mình nhận may đo từ 10 bộ trở lên ạ' : '';
+              const bk = preJson.extractedBooking || {};
+              const askTail = bk.qty && !bk.date
+                ? `, shop đã ghi nhận bạn cần ${bk.qty}, bạn cho em xin ngày lấy đồ nha ạ`
+                : (bk.date && !bk.qty
+                    ? `, shop đã ghi nhận lịch ${bk.date}, bạn cần thuê mấy bộ ạ`
+                    : ', bạn cần thuê mấy bộ và ngày mấy lấy ạ');
               preJson.fastPathReply = true;
               preJson.fastPathType = 'EXACT_VISUAL_MATCH';
               preJson.fastPathOutput = JSON.stringify({
-                message: `dạ mẫu ${sn} bên em giá thuê ${gp} nha bạn, xem chi tiết tại ${exactItem.full_url}${buyNote}, bạn cần thuê mấy bộ và ngày mấy lấy ạ`,
+                message: `dạ mẫu ${sn} bên em giá thuê ${gp} nha bạn, xem chi tiết tại ${exactItem.full_url}${buyNote}${askTail}`,
                 image_urls: imgs
               });
             }
@@ -828,7 +854,17 @@ async function handleTurn(payload) {
   const activeAnchor = sessEntry.activeProduct || (preJson.top5Products?.[0]) || savedMemory?.activeProduct || null;
   const memBackend = getMemoryStatus(supabaseCfg).backend;
 
-  // 6. Kiểm tra SILENT_HANDOFF
+  // 6a. Kiểm tra POLITE_HANDOFF (hoặc Gemini không biết trả lời -> nhắn khôn khéo trước rồi mới tắt bot chuyển nhân viên)
+  const isPoliteHandoff = aiRaw.includes('POLITE_HANDOFF') ||
+    (!preJson.fastPathReply && aiEngine.includes('Live Gemini') && aiRaw.includes('SILENT_HANDOFF'));
+  if (isPoliteHandoff) {
+    aiRaw = JSON.stringify({ message: POLITE_HANDOFF_MESSAGE, image_urls: [] });
+    preJson.queryMode = 'POLICY_OR_CHAT';
+    preJson.handoffAfterReply = true;
+    preJson.handoffReason = preJson.handoffReason || 'POLITE_HANDOFF_UNHANDLED';
+  }
+
+  // 6b. Kiểm tra SILENT_HANDOFF (các nhánh deterministic im lặng bàn giao nhân viên)
   if (aiRaw.includes('SILENT_HANDOFF')) {
     simulatorMetrics.handoffs += 1;
     mutePermanently({ threadId, senderName, chatInput: chatInputForFlow, stateFile: STATE_FILE, staticStore });
@@ -847,41 +883,7 @@ async function handleTurn(payload) {
     const sampleSum = activeAnchor ? `${activeAnchor.sku || ''} ${activeAnchor.sn || activeAnchor.n || ''} (${activeAnchor.gp || ''})`.trim() : '';
     appendMessage(threadId, 'user', chatInputForFlow, { meta: { channel, pageLabel }, supabase: supabaseCfg });
     appendMessage(threadId, 'system', 'SILENT_HANDOFF', { meta: { channel, pageLabel, reason: preJson.fastPathType || preJson.queryMode }, supabase: supabaseCfg });
-    let postReplyStaffNotice = null;
-  if (preJson.handoffAfterReply) {
-    simulatorMetrics.handoffs += 1;
-    mutePermanently({ threadId, senderName, chatInput: chatInputForFlow, stateFile: STATE_FILE, staticStore });
-    postReplyStaffNotice = buildStaffNotice({
-      threadId,
-      senderName,
-      chatInput: chatInputForFlow,
-      channel,
-      pageLabel,
-      staffThreadId,
-      msgType: 1,
-      reason: preJson.handoffReason || preJson.fastPathType || 'HANDOFF_AFTER_REPLY',
-      stateFile: STATE_FILE
-    });
-    const sampleSum = activeAnchor ? `${activeAnchor.sku || ''} ${activeAnchor.sn || activeAnchor.n || ''} (${activeAnchor.gp || ''})`.trim() : '';
-    recordHandoff(threadId, {
-      senderName,
-      activeSku: activeAnchor?.sku || '',
-      sampleSummary: sampleSum,
-      customerRequest: rawUserText || '(Ảnh)',
-      supabase: supabaseCfg
-    });
-    handoffLogs.unshift({
-      ts: new Date().toISOString(),
-      channel,
-      threadId,
-      senderName,
-      text: rawUserText || '(Ảnh)',
-      reason: preJson.handoffReason || preJson.fastPathType || 'HANDOFF_AFTER_REPLY'
-    });
-    if (handoffLogs.length > 30) handoffLogs.length = 30;
-  }
-
-  upsertConversationState(threadId, {
+    upsertConversationState(threadId, {
       senderName,
       activeSku: activeAnchor?.sku || '',
       activeProduct: activeAnchor,

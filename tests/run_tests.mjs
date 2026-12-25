@@ -1470,6 +1470,28 @@ try {
     const p91 = buildAgentSystemPrompt({ queryMode: 'RAG_TOP5', extractedBooking: { qty: '10 bộ', date: '', size: '' } }, {});
     assert.ok(p91.includes('THÔNG TIN KHÁCH ĐÃ CUNG CẤP SẴN') && p91.includes('10 bộ'));
     console.log('[PASS] 91. Compound product+quantity ("10 bộ") acknowledged without re-asking quantity');
+
+    // 92. Angry/unanswered-call burst ("gọi điện hoài không ai nghe máy" + "có thật sự là bán buôn không") -> 1 apology + 0 images + handoff, and non-list prose NEVER gets forced images
+    const mergedAngry = splitOrMergeBatchMessages([
+      { text: 'mình gọi điện hoài mà sao không ai nghe máy vậy' },
+      { text: 'có thật sự là bán buôn không' }
+    ]);
+    assert.equal(mergedAngry.length, 1, 'Angry multi-message complaint must merge into 1 turn');
+    clearMemory('angry-92');
+    const jAngry = await postChat('angry-92', mergedAngry[0].text);
+    assert.equal(jAngry.status, 'replied');
+    assert.equal(jAngry.imageUrls.length, 0, 'Angry complaint apology must have 0 images');
+    assert.equal(jAngry.handoffAfterReply, true, 'Angry complaint must hand off to staff after apology');
+    assert.ok(jAngry.replyText.includes('xin lỗi') && !jAngry.replyText.includes('đặt may'), `Must apologize, not pitch wholesale: ${jAngry.replyText}`);
+
+    const sanNoList = parseAndSanitizeReply({
+      rawReply: JSON.stringify({ message: 'dạ Sand có cung cấp dịch vụ bán và cho thuê, đặt may từ 10 bộ trở lên, bạn cho shop xin thông tin mẫu nhé!', image_urls: [] }),
+      preJson: { queryMode: 'RAG_TOP5', top5Products: [{ full_img: 'https://cdn.hstatic.net/umbrella1.jpg' }, { full_img: 'https://cdn.hstatic.net/umbrella2.jpg' }] },
+      threadId: 'no-list-92',
+      stateFile: TEMP_STATE
+    });
+    assert.equal(sanNoList.image_urls.length, 0, 'Non-list prose mentioning "bộ/mẫu" must NEVER get forced product images');
+    console.log('[PASS] 92. Angry unanswered-call burst merges -> 1 apology + handoff + 0 images; non-list prose never injects images');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

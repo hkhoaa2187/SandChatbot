@@ -384,9 +384,10 @@ export function parseAndSanitizeReply({ rawReply, preJson = {}, threadId = '', m
     imageUrls = [];
   }
 
-  const looksLikeApologyOrPolicy = /(?:xin\s+lỗi|tiếp\s+nhận\s+thông\s+tin|phản\s+hồi\s+chậm|mong\s+(?:bạn|khách)\s+thông\s+cảm|gọi\s+hotline|gửi\s+mã\s+đơn)/i.test(messageText);
-  const mentionsCatalogOrItem = /(?:\b1\.\s|\b\d+k\b|sandoutfit\.com\/products|mẫu|bộ|set|áo|váy|đầm)/i.test(messageText);
-  if ((preJson.queryMode === 'RAG_TOP5' || preJson.hasUserImage === true) && preJson.queryMode !== 'POLICY_OR_CHAT' && preJson.queryMode !== 'NON_OUTFIT_IMAGE' && preJson.queryMode !== 'SMART_INTAKE_ASK' && !looksLikeApologyOrPolicy && mentionsCatalogOrItem && imageUrls.length === 0 && Array.isArray(preJson.top5Products) && preJson.top5Products.length > 0) {
+  const looksLikeApologyOrPolicy = /(?:xin\s+lỗi|tiếp\s+nhận\s+thông\s+tin|phản\s+hồi\s+chậm|mong\s+(?:bạn|khách)\s+thông\s+cảm|gọi\s+hotline|số\s+hotline|gửi\s+mã\s+đơn|cung\s+cấp\s+dịch\s+vụ|bán\s+và\s+cho\s+thuê|đặt\s+may\s+theo\s+yêu\s+cầu|bộ\s+phận\s+sản\s+xuất)/i.test(messageText);
+  const hasNumberedProductList = /(?:^|\n)\s*1\.\s+[^\n]+(?:\n\s*2\.\s+|—\s*\d+k)/i.test(messageText);
+  const hasVisualProductMatchText = preJson.hasUserImage === true && /(?:sandoutfit\.com\/products|giá\s+thuê\s+\d+k)/i.test(messageText);
+  if ((preJson.queryMode === 'RAG_TOP5' || preJson.hasUserImage === true) && preJson.queryMode !== 'POLICY_OR_CHAT' && preJson.queryMode !== 'NON_OUTFIT_IMAGE' && preJson.queryMode !== 'SMART_INTAKE_ASK' && !looksLikeApologyOrPolicy && (hasNumberedProductList || hasVisualProductMatchText) && imageUrls.length === 0 && Array.isArray(preJson.top5Products) && preJson.top5Products.length > 0) {
     imageUrls = [...new Set(preJson.top5Products.map(p => normalizeImageUrl(p.full_img)).filter(Boolean))].slice(0, 4);
   }
   if (!messageText) {
@@ -1189,6 +1190,7 @@ const STOPWORDS_NFC = new Set([
   'giặt', 'ủi', 'đổi', 'size', 'phụ', 'thu', 'thế', 'chân', 'giấy', 'tờ', 'cccd',
   'gplx', 'tiền', 'mặt', 'hotline', 'sdt', 'zalo', 'thêm', 'tiếp', 'còn', 'chọn', 'gì',
   'lỡ', 'làm', 'bị', 'xin', 'số', 'điện', 'thoại', 'mọi', 'cảm', 'ơn', 'chào',
+  'bán', 'buôn', 'thật', 'sự', 'nghe', 'máy', 'gọi', 'hoài', 'ăn',
   'https', 'http', 'www', 'com', 'vn', 'collections', 'products', 'shopee', 'sandoutfit'
 ]);
 
@@ -1200,6 +1202,30 @@ const __prefilterOut = items.map(item => {
   const rawTextOnly = nfc(restJson.hasUserImage ? (restJson.rawUserText || '') : rawInput).trim();
   const rawLower = rawTextOnly.toLowerCase();
   const normRawOnly = normVi(rawTextOnly);
+
+  const isAngryOrUnansweredCall = !restJson.hasUserImage &&
+    /(?:goi\s+(?:dien\s+)?hoai|khong\s+ai\s+nghe\s+may|chang\s+ai\s+nghe\s+may|ko\s+ai\s+nghe\s+may|co\s+that\s+su\s+la\s+ban\s+buon|ban\s+buon\s+kieu\s+gi|lam\s+an\s+kieu\s+gi|dich\s+vu\s+te|phuc\s+vu\s+te|buc\s+minh\s+qua|thai\s+do\s+te)/i.test(normRawOnly);
+  if (isAngryOrUnansweredCall) {
+    const fastOut = JSON.stringify({
+      message: 'Dạ Sand Outfit thật sự xin lỗi vì đã để bạn gọi mà chưa có nhân viên bắt máy kịp thời do lượng khách đang quá tải ạ. Shop đã tiếp nhận ngay và chuyển quản lý/nhân viên phụ trách hỗ trợ bạn trực tiếp ngay bây giờ (nếu cần gấp bạn cũng có thể gọi số khẩn 0708265807 hoặc nhắn nội dung cần hỗ trợ tại đây ạ).',
+      image_urls: []
+    });
+    return {
+      json: {
+        ...restJson,
+        fastPathReply: true,
+        fastPathType: 'ANGRY_COMPLAINT_HANDOFF',
+        fastPathOutput: fastOut,
+        output: fastOut,
+        queryMode: 'POLICY_OR_CHAT',
+        handoffAfterReply: true,
+        handoffReason: 'ANGRY_CUSTOMER_OR_UNANSWERED_CALL',
+        matchedCount: 0,
+        topProducts: [],
+        top5Products: []
+      }
+    };
+  }
 
   const hasExternalNonShopLink = /https?:\/\/(?!(?:www\.)?sandoutfit\.com\b|(?:cdn|product)\.hstatic\.net\b)[^\s]+/i.test(rawTextOnly);
   const hasCustomStylingOrChoreo = /(?:phoi\s+thu\s+giup|phoi\s+do\s+giup|phoi\s+giup|tu\s+van\s+phoi|mua\s+bai\s+nay|nhay\s+bai\s+nay|dien\s+bai\s+nay|theo\s+bai\s+nay|theo\s+clip|theo\s+video)/i.test(normRawOnly) &&
@@ -2555,7 +2581,7 @@ export function splitOrMergeBatchMessages(items = []) {
     const raw = String(it?.text || it?.message || '');
     const n = normBatchText(raw);
     return /https?:\/\/(?!(?:www\.)?sandoutfit\.com\b|(?:cdn|product)\.hstatic\.net\b)[^\s]+/i.test(raw) ||
-      /(?:phoi\s+thu\s+giup|phoi\s+do\s+giup|phoi\s+giup|tu\s+van\s+phoi|mua\s+bai\s+nay|nhay\s+bai\s+nay|dien\s+bai\s+nay|theo\s+bai\s+nay|theo\s+clip|theo\s+video)/i.test(n);
+      /(?:phoi\s+thu\s+giup|phoi\s+do\s+giup|phoi\s+giup|tu\s+van\s+phoi|mua\s+bai\s+nay|nhay\s+bai\s+nay|dien\s+bai\s+nay|theo\s+bai\s+nay|theo\s+clip|theo\s+video|goi\s+(?:dien\s+)?hoai|khong\s+ai\s+nghe\s+may|ko\s+ai\s+nghe\s+may|co\s+that\s+su\s+la\s+ban\s+buon|ban\s+buon\s+kieu\s+gi|lam\s+an\s+kieu\s+gi)/i.test(n);
   });
   if (hasExternalMediaOrCustomStyle) {
     const first = { ...list[0] };

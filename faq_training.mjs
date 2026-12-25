@@ -103,7 +103,7 @@ const FAQ_RULES = [
   },
   {
     id: 'tailoring_timeline',
-    test: (n) => /(?:xuong.*may\s+kip|may.*bao\s+lau|thoi\s+gian\s+may|dat\s+may\s+theo\s+yeu\s+cau|thiet\s+ke\s+mau\s+rieng|san\s+xuat\s+so\s+luong\s+lon)/i.test(n),
+    test: (n) => /(?:xuong.*may\s+kip|may.*bao\s+lau|thoi\s+gian\s+may|(?:dat|nhan)\s+may\s+theo\s+yeu\s+cau|thiet\s+ke\s+mau\s+rieng|san\s+xuat\s+so\s+luong\s+lon)/i.test(n),
     answer: 'Dạ Sand Outfit có nhận phát triển mẫu và may theo yêu cầu (từ 10 bộ trở lên), thời gian may dự kiến khoảng 7 – 15 ngày tùy mẫu mã, đặt cọc trước 50% tổng giá trị đơn. Bạn gửi hình tham khảo, số lượng, chất liệu, deadline và số Zalo liên hệ để bộ phận sản xuất tư vấn nhé!'
   },
   {
@@ -210,6 +210,61 @@ const FAQ_RULES = [
     id: 'group_size_shortage',
     test: (n) => /(?:kho\s+khong\s+du\s+(?:dung\s+)?size|khong\s+du\s+size\s+nhom|thieu\s+size)/i.test(n),
     answer: 'Dạ Sand sẽ cố gắng tối ưu size theo thông tin khách cung cấp ạ. Nếu không đủ đúng size yêu cầu, shop có thể cân đối nhích lên 1 size và nhân viên phụ trách sẽ liên hệ trực tiếp để bạn xác nhận trước khi thay đổi nhé!'
+  },
+  {
+    id: 'ask_have_this_sample',
+    test: (n) => /^(?:shop\s+)?co\s+mau\s+nay\s+(?:khong|ko)\??$/i.test(n),
+    answer: 'Dạ bạn gửi shop hình ảnh hoặc đường link mẫu cần tìm nhé. Shop sẽ kiểm tra mẫu tương tự hoặc gợi ý lựa chọn phù hợp ạ.'
+  },
+  {
+    id: 'ask_other_colors',
+    test: (n) => /^(?:shop\s+)?co\s+mau\s+khac\s+(?:khong|ko)\??$/i.test(n),
+    answer: 'Dạ shop kiểm tra các màu và tình trạng còn sẵn giúp mình nhé. Bạn đang ưu tiên màu nào ạ?'
+  },
+  {
+    id: 'ask_enough_sizes',
+    test: (n) => /^(?:shop\s+)?co\s+du\s+size\s+(?:khong|ko)\??$/i.test(n),
+    answer: 'Dạ shop sẽ kiểm tra size theo mẫu. Bạn cho shop xin chiều cao, cân nặng và số đo cần thiết để tư vấn chính xác hơn nhé!'
+  },
+  {
+    id: 'ask_real_photo_general',
+    test: (n) => /^(?:shop\s+)?co\s+(?:hinh|anh)\s+that\s+(?:khong|ko)\??$/i.test(n),
+    answer: 'Dạ shop sẽ gửi hình ảnh thực tế của mẫu hiện có để bạn tham khảo. Bạn cho shop xin tên mẫu hoặc ảnh sản phẩm đang quan tâm nhé!'
+  },
+  {
+    id: 'ask_included_accessories_general',
+    test: (n) => /(?:co\s+phu\s+kien\s+di\s+kem\s+khong|gia\s+da\s+gom\s+phu\s+kien\s+chua)/i.test(n),
+    answer: 'Dạ phụ kiện đi kèm tùy từng bộ trang phục ạ. Bạn gửi shop mẫu đang quan tâm để shop liệt kê rõ thành phần bộ sản phẩm và khoản phí (nếu có) trước khi xác nhận đơn nhé!'
+  },
+  {
+    id: 'ask_similar_sample_general',
+    test: (n) => /^(?:shop\s+)?co\s+mau\s+tuong\s+tu\s+(?:khong|ko)\??$/i.test(n),
+    answer: 'Dạ có thể shop sẽ có mẫu cùng phong cách hoặc gần giống ạ. Bạn gửi hình tham khảo và cho shop biết điểm muốn giữ lại như màu sắc, kiểu dáng hoặc chủ đề để shop tư vấn mẫu phù hợp nhé!'
+  },
+  {
+    id: 'ask_item_price_general',
+    test: (n) => /^(?:bo|mau|set)\s+nay\s+gia\s+(?:thue\s+)?(?:bao\s+nhieu|sao)\??$/i.test(n),
+    answer: 'Dạ bạn gửi shop hình ảnh hoặc tên/link mẫu đang quan tâm nhé, giá thuê áp dụng cho 1 đợt 3 ngày. Bạn cho shop biết thêm ngày dự kiến nhận đồ để shop kiểm tra lịch và báo tổng chi phí nhé!'
+  },
+  {
+    id: 'bulk_order_discount',
+    test: (n) => /(?:thue\s+so\s+luong\s+lon.*uu\s+dai|so\s+luong\s+lon\s+co\s+(?:uu\s+dai|giam))/i.test(n),
+    answer: 'Dạ Sand Outfit có tiếp nhận đơn số lượng lớn cho trường học, công ty và sự kiện ạ. Bạn gửi số lượng, ngày dùng và chủ đề chương trình để shop kiểm tra chính sách giá nhé!'
+  },
+  {
+    id: 'multi_day_pricing',
+    test: (n) => /(?:thue\s+nhieu\s+ngay\s+tinh\s+the\s+nao|thue\s+dai\s+ngay|thue\s+lau\s+hon\s+3\s+ngay)/i.test(n),
+    answer: 'Dạ gói thuê tiêu chuẩn là 3 ngày; thời gian thuê dài hơn sẽ áp dụng phụ thu 30%/ngày trên giá thuê cho mỗi ngày thêm (tùy mẫu và lịch thuê). Bạn cần giữ trang phục trong bao lâu ạ?'
+  },
+  {
+    id: 'extra_fees_general',
+    test: (n) => /(?:co\s+phi\s+phat\s+sinh\s+khong|phi\s+phat\s+sinh)/i.test(n),
+    answer: 'Dạ shop sẽ thông tin trước các khoản liên quan như phí giao nhận, phụ thu trả trễ (30%/ngày) hoặc chi phí xử lý hư hỏng/mất mát nếu phát sinh theo thỏa thuận. Shop sẽ xác nhận rõ trước khi chốt đơn ạ.'
+  },
+  {
+    id: 'provincial_shipping_general',
+    test: (n) => /(?:co\s+gui\s+tinh\s+khong|quy\s+dinh\s+thue\s+ngoai\s+thanh|thue\s+ngoai\s+thanh)/i.test(n),
+    answer: 'Dạ Sand có nhận gửi tỉnh/ngoại thành ạ: khách cọc 50% tổng đơn; khoảng 5 ngày trước ngày nhận thanh toán đủ tiền thuê + tiền thế chân theo giá trị mua. Chiều giao dùng ship hỏa tốc/nhà xe, chiều trả dùng ship nhanh (khách chịu phí ship 2 chiều). Sand hoàn thế chân sau khi nhận đủ trang phục ạ. Bạn gửi địa chỉ tỉnh/thành và ngày dùng để shop tư vấn nhé!'
   },
   {
     id: 'tailoring_cannot_fulfill',

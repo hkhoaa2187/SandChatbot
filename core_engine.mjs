@@ -1202,9 +1202,12 @@ const __prefilterOut = items.map(item => {
   const normRawOnly = normVi(rawTextOnly);
 
   const hasExternalNonShopLink = /https?:\/\/(?!(?:www\.)?sandoutfit\.com\b|(?:cdn|product)\.hstatic\.net\b)[^\s]+/i.test(rawTextOnly);
-  const hasCustomStylingOrChoreo = /(?:phoi\s+thu\s+giup|phoi\s+do\s+giup|phoi\s+giup|tu\s+van\s+phoi|mua\s+bai\s+nay|nhay\s+bai\s+nay|dien\s+bai\s+nay|theo\s+bai\s+nay|theo\s+clip|theo\s+video)/i.test(normRawOnly);
-  const hasExchangeOrReturnIssue = /(?:doi\s+tra|doi\s+do|doi\s+bo|doi\s+mau|doi\s+size|doi\s+cai\s+khac|hoan\s+tien|hoan\s+coc|tra\s+lai\s+do)/i.test(normRawOnly);
+  const hasCustomStylingOrChoreo = /(?:phoi\s+thu\s+giup|phoi\s+do\s+giup|phoi\s+giup|tu\s+van\s+phoi|mua\s+bai\s+nay|nhay\s+bai\s+nay|dien\s+bai\s+nay|theo\s+bai\s+nay|theo\s+clip|theo\s+video)/i.test(normRawOnly) &&
+    !/(?:tu\s+van\s+phoi\s+(?:do\s+)?theo\s+nhom)/i.test(normRawOnly);
+  const hasExchangeOrReturnIssue = /(?:doi\s+tra|doi\s+do|doi\s+bo|doi\s+mau|doi\s+size|doi\s+cai\s+khac|hoan\s+tien|hoan\s+coc|tra\s+lai\s+do)/i.test(normRawOnly) &&
+    !/(?:doi\s+mau\s+sau\s+khi\s+dat\s+duoc\s+khong)/i.test(normRawOnly);
   const asksReturnShippingAddress = !hasExchangeOrReturnIssue && !hasExternalNonShopLink && !hasCustomStylingOrChoreo &&
+    !/(?:kiem\s+tra\s+do|check\s+do)/i.test(normRawOnly) &&
     /(?:\btra\s+do\b|\bgui\s+tra\b|\bship\b[^.\n]{0,40}\b(?:qua\s+)?tra\b|\bbook\b[^.\n]{0,40}\btra\b|\bmang\b[^.\n]{0,40}\b(?:qua\s+)?tra\b|\bdem\b[^.\n]{0,40}\b(?:qua\s+)?tra\b|\bqua\s+tra\s+do\b|\bdia\s+chi\s+tra\b)/i.test(normRawOnly);
   if (asksReturnShippingAddress) {
     const returnImg = String(process.env.SAND_RETURN_NOTICE_IMAGE_URL || '/assets/tra_do_luu_y.jpg').trim();
@@ -1280,10 +1283,10 @@ const __prefilterOut = items.map(item => {
   const hasActiveCtx = Boolean(activeSess?.activeProduct || (Array.isArray(activeSess?.items) && activeSess.items.length > 0));
   const asksMoreSamplePhotos = !restJson.hasUserImage &&
     /(?:anh\s+that|hinh\s+that|anh\s+chup\s+that|hinh\s+chup\s+that|goc\s+chup\s+khac|anh\s+can\s+canh|hinh\s+can\s+canh|anh\s+mac\s+that|hinh\s+mac\s+that|anh\s+mat\s+sau|hinh\s+mat\s+sau|them\s+(?:vai\s+|nhieu\s+|it\s+)?(?:anh|hinh)|(?:vai|nhieu)\s+(?:anh|hinh)\s+(?:khac|nua|cua))/i.test(normRawOnly) &&
-    (hasActiveCtx || /(?:mau\s+(?:nay|do|tren|vua\s+roi|so\s*\d+)|bo\s+(?:nay|do|tren|so\s*\d+)|set\s+(?:nay|do|tren|so\s*\d+)|cai\s+(?:nay|do|tren|so\s*\d+)|san\s+pham\s+nay|cua\s+(?:mau|bo|set|cai|no)|that|goc\s+chup|can\s+canh|mat\s+sau|mac\s+that)/i.test(normRawOnly));
+    (hasActiveCtx || /(?:mau\s+(?:nay|do|tren|vua\s+roi|so\s*\d+)|bo\s+(?:nay|do|tren|so\s*\d+)|set\s+(?:nay|do|tren|so\s*\d+)|cai\s+(?:nay|do|tren|so\s*\d+)|san\s+pham\s+nay|cua\s+(?:mau|bo|set|cai|no)|goc\s+chup|can\s+canh|mat\s+sau|mac\s+that)/i.test(normRawOnly));
   const asksPickupShippingHandoff = !asksReturnShippingAddress &&
     /(?:book\s+ship|dat\s+ship|goi\s+ship|goi\s+grab|dat\s+grab|book\s+grab|ship\s+(?:qua\s+)?lay|lay\s+do.*ship|giao\s+di|ship\s+di)/i.test(normRawOnly) &&
-    !/(?:bao\s+nhieu|phi\s+ship|tinh\s+phi|gia\s+ship|co\s+ship.*khong|co\s+giao.*khong)/i.test(normRawOnly);
+    !/(?:bao\s+nhieu|phi\s+ship|tinh\s+phi|gia\s+ship|co\s+ship.*khong|co\s+giao.*khong|co\s+nhan\s+book\s+ship)/i.test(normRawOnly);
   const hasForceHandoff = hasExternalNonShopLink || hasCustomStylingOrChoreo || hasExchangeOrReturnIssue || hasProvincialShip || asksPickupShippingHandoff || asksMoreSamplePhotos || (tailorMatch && (tailorQty === null || tailorQty >= 10)) || /(?:chiết\s+khấu|khiếu\s+nại)/i.test(rawLower);
   const qtyMatch = rawTextOnly.match(/(?:\b\d+\s*(?:bộ|bo|cái|cai|chiếc|chiec|đôi|doi|set|cặp|cap|đồ|do|người|nguoi)|\b(?:số\s+lượng|so\s+luong|sl)\s*:?\s*\d+|\bmột\s+(?:bộ|cặp|đôi|set)|\bchỉ\s+1)(?=\s|$|[.,!?;:])/i);
   const dateMatch = rawTextOnly.match(/(?:ngày\s*\d+(?:\s*[\/\-]\s*\d+)?|mùng\s*\d+|thứ\s*[2-7]|chủ\s*nhật|cuối\s*tuần|hôm\s*nay|ngày\s*mai|ngày\s*mốt|\bmai|\bmốt|tuần\s*sau|tuần\s*tới|tháng\s*\d+|\d{1,2}\s*[\/\-]\s*\d{1,2})(?=\s|$|[.,!?;:])/i);
@@ -1887,7 +1890,9 @@ const __prefilterOut = items.map(item => {
   }
 
   // === FAST-PATH 2f: Gợi ý Đạo cụ & Phụ kiện phối hợp từ kho thật ===
-  const wantsAccCrossSell = !restJson.hasUserImage && !hasHandoffIntent &&
+  const isGeneralAccessoryPolicyFaq = !hasActiveCtx &&
+    /(?:co\s+phu\s+kien\s+di\s+kem\s+khong|co\s+the\s+thue\s+rieng\s+phu\s+kien|gia\s+da\s+gom\s+phu\s+kien)/i.test(normRawOnly);
+  const wantsAccCrossSell = !restJson.hasUserImage && !hasHandoffIntent && !isGeneralAccessoryPolicyFaq &&
     /(?:phu\s+kien|dao\s+cu|phoi\s+(?:them|voi|cung|gi)|di\s+kem\s+gi|them\s+(?:non|quat|khan|man|giay|boot))/i.test(normRawOnly);
   if (wantsAccCrossSell) {
     const anchorCtx = normVi(`${rawTextOnly} ${savedSession?.activeProduct?.sn || ''} ${savedSession?.activeProduct?.c || ''} ${(savedSession?.queryContext?.types || []).join(' ')}`);
@@ -1991,6 +1996,8 @@ const __prefilterOut = items.map(item => {
     if (t === 'cổ trang' && !hasExactNfcWord(chatNfcLower, 'cổ trang') && /\bco\s+trang\s+phuc\b/i.test(chatNorm)) return false;
     if (t === 'giày' && !hasExactNfcWord(chatNfcLower, 'giày') && /\bgiay\s+to\b/i.test(chatNorm)) return false;
     if (t === 'quần' && !hasExactNfcWord(chatNfcLower, 'quần') && /\bquan\s+(?:\d+|binh\s+thanh|tan\s+binh|tan\s+phu|go\s+vap|phu\s+nhuan|thu\s+duc|binh\s+tan)\b/i.test(chatNorm)) return false;
+    if (t === 'vấn' && /\btu\s+van\b/i.test(chatNorm) && !/\b(?:khan\s+van|van\s+toc|doi\s+van|man\s+van)\b/i.test(chatNorm)) return false;
+    if (t === 'phụ kiện' && isGeneralAccessoryPolicyFaq) return false;
     return true;
   });
   const ETHNIC_NEED_PREFIX = Array.isArray(ragTaxonomy?.ethnic_groups_need_prefix) ? ragTaxonomy.ethnic_groups_need_prefix : [];
@@ -2061,7 +2068,10 @@ const __prefilterOut = items.map(item => {
   if (detectedGenders.includes('cặp đôi')) {
     detectedGenders = ['cặp đôi'];
   }
-  let detectedColors = detectColorsSmart(chatNfcLower, chatNorm, detectedTypes, detectedMaterials, SAFE_COLORS, AMBIG_COLORS);
+  let detectedColors = detectColorsSmart(chatNfcLower, chatNorm, detectedTypes, detectedMaterials, SAFE_COLORS, AMBIG_COLORS).filter(c => {
+    if (c === 'đỏ' && !hasExactNfcWord(chatNfcLower, 'đỏ') && /phối\s+đồ(?=\s|$|[.,!?;:])/i.test(chatNfcLower)) return false;
+    return true;
+  });
   const priceFilter = parsePriceFilter(chatNorm);
 
   // Context Refinement: khách hỏi "có cái nào giống vậy dưới 150k không" / "màu tím thì sao" sau khi vừa xem mẫu
@@ -2247,7 +2257,7 @@ const __prefilterOut = items.map(item => {
   }
 
   const isPolicyQuery = detectedTypes.length === 0 && detectedSkus.length === 0 && detectedMaterials.length === 0 && detectedColors.length === 0 && (
-    /(?:dia\s+chi|o\s+dau|cho\s+nao|chi\s+nhanh|khu\s+vuc\s+nao|gio\s+mo\s+cua|mo\s+cua.*may\s+gio|may\s+gio|dong\s+cua|ngoai\s+gio|quy\s+dinh|the\s+chan|dat\s+coc|tien\s+coc|cu\s+phap|chuyen\s+khoan|5\s*tieng|phu\s+thu|tre\s+\d*\s*ngay|(?:lay|thue|giu|muon|qua)\s+\d+\s*ngay|(?:duoc|toi\s+da|thue\s+duoc|mot\s+lan)\s+may\s+ngay|bao\s+nhieu\s+ngay|tra\s+(?:cham|tre)|qua\s+han|giat\s+ui|tu\s+giat|lam\s+rach|dinh\s+ban|hu\s+hong|den\s+bu|doi\s+size|bang\s+size|hoa\s+don|vat|hop\s+dong|chung\s+tu|hotline|so\s+dien\s+thoai|sdt|lien\s+he|giao\s+qua|giao\s+hang|giao\s+dung\s+gio|giao\s+tre|book\s+ship|phi\s+ship|grab|ahamove|xanh\s+sm|ship\s+(?:qua\s+)?(?:quan|noi\s+thanh|hcm|sai\s+gon)|gia\s+thue\s+bao\s+nhieu|thue\s+1\s+ngay|thue\s+24\s*(?:h|gio)|goi\s+thue\s+24|huy\s+don|huy\s+duoc|co\s+huy|hoan\s+coc|hoan\s+lai|hoan\s+tien|feedback|uu\s+dai|khuyen\s+mai|gia\s+(?:shop\s+)?(?:hoi\s+)?cao|mac\s+qua|dat\s+qua|shop\s+khac.*re\s+hon|xin\s+giam\s+gia|suy\s+nghi\s+them|phan\s+van|giu\s+do.*chua\s+coc|nho\s+nguoi\s+khac\s+nhan|cao\s+diem|phan\s+hoi\s+cham|rep\s+cham|chua\s+(?:thay\s+)?(?:tra\s+loi|rep)|khong\s+(?:thay\s+)?(?:tra\s+loi|rep)|hoi\s+hoai|nhan\s+hoai|nhan\s+nhieu\s+lan|doi\s+lau|cho\s+lau|can\s+gap|don\s+gap|ho\s+tro\s+gap|zalo\s+ca\s+nhan|giong\s+hinh|co\s+video|phan\s+anh\s+dich\s+vu|cam\s+on|thank)/i.test(chatNorm) ||
+    /(?:dia\s+chi|o\s+dau|cho\s+nao|chi\s+nhanh|khu\s+vuc\s+nao|gio\s+mo\s+cua|mo\s+cua.*may\s+gio|may\s+gio|dong\s+cua|ngoai\s+gio|quy\s+dinh|the\s+chan|dat\s+coc|tien\s+coc|cu\s+phap|chuyen\s+khoan|5\s*tieng|phu\s+thu|tre\s+\d*\s*ngay|(?:lay|thue|giu|muon|qua)\s+\d+\s*ngay|(?:duoc|toi\s+da|thue\s+duoc|mot\s+lan)\s+may\s+ngay|bao\s+nhieu\s+ngay|tra\s+(?:cham|tre)|qua\s+han|giat\s+ui|tu\s+giat|lam\s+rach|dinh\s+ban|hu\s+hong|den\s+bu|doi\s+size|bang\s+size|hoa\s+don|vat|hop\s+dong|chung\s+tu|hotline|so\s+dien\s+thoai|sdt|lien\s+he|giao\s+qua|giao\s+hang|giao\s+dung\s+gio|giao\s+tre|book\s+ship|phi\s+ship|grab|ahamove|xanh\s+sm|ship\s+(?:qua\s+)?(?:quan|noi\s+thanh|hcm|sai\s+gon)|gia\s+thue\s+bao\s+nhieu|thue\s+1\s+ngay|thue\s+24\s*(?:h|gio)|goi\s+thue\s+24|huy\s+don|huy\s+duoc|co\s+huy|hoan\s+coc|hoan\s+lai|hoan\s+tien|feedback|uu\s+dai|khuyen\s+mai|gia\s+(?:shop\s+)?(?:hoi\s+)?cao|mac\s+qua|dat\s+qua|shop\s+khac.*re\s+hon|xin\s+giam\s+gia|suy\s+nghi\s+them|phan\s+van|giu\s+do.*chua\s+coc|nho\s+nguoi\s+khac\s+nhan|cao\s+diem|phan\s+hoi\s+cham|rep\s+cham|chua\s+(?:thay\s+)?(?:tra\s+loi|rep)|khong\s+(?:thay\s+)?(?:tra\s+loi|rep)|hoi\s+hoai|nhan\s+hoai|nhan\s+nhieu\s+lan|doi\s+lau|cho\s+lau|can\s+gap|don\s+gap|ho\s+tro\s+gap|zalo\s+ca\s+nhan|giong\s+hinh|co\s+video|phan\s+anh\s+dich\s+vu|tu\s+van\s+phoi\s+(?:do\s+)?theo\s+nhom|co\s+phu\s+kien\s+di\s+kem\s+khong|co\s+the\s+thue\s+rieng\s+phu\s+kien|gia\s+da\s+gom\s+phu\s+kien|cam\s+on|thank)/i.test(chatNorm) ||
     (/\b\d{1,2}h\b/i.test(chatNorm) && /(?:mo|cua|shop|don|lam\s+viec)/i.test(chatNorm))
   );
 

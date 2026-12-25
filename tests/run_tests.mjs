@@ -1497,6 +1497,32 @@ try {
     });
     assert.equal(sanNoList.image_urls.length, 0, 'Non-list prose mentioning "bộ/mẫu" must NEVER get forced product images');
     console.log('[PASS] 92. Angry unanswered-call burst merges -> 1 apology + handoff + 0 images; non-list prose never injects images');
+
+    // 93. Multi-attribute pairing & Top-4 balancing: Color×Gender, Type×Gender, Type×Color (zero cross-mismatches)
+    const rPairCG = runPrefilter('mình muốn bà ba màu đỏ cho nam và vàng cho nữ');
+    assert.equal(rPairCG.queryMode, 'RAG_TOP5');
+    assert.ok(rPairCG.top5Products.length >= 2, 'Expected paired Ba Ba results');
+    for (const p of rPairCG.top5Products) {
+      const nl = `${p.n} ${p.m || ''}`.toLowerCase();
+      const isNamVang = /\bnam\b/i.test(nl) && !/\bnữ\b/i.test(nl) && /vàng/i.test(nl) && !/đỏ/i.test(nl);
+      const isNuDo = /\bnữ\b/i.test(nl) && !/\bnam\b/i.test(nl) && /đỏ/i.test(nl) && !/vàng/i.test(nl);
+      assert.equal(isNamVang, false, `Cross-mismatch Nam-Vàng leaked: ${p.n}`);
+      assert.equal(isNuDo, false, `Cross-mismatch Nữ-Đỏ leaked: ${p.n}`);
+    }
+    const hasNamDo = rPairCG.top5Products.some(p => /nam/i.test(p.n) && !/nữ/i.test(p.n) && /đỏ/i.test(`${p.n} ${p.m || ''}`));
+    const hasNuVang = rPairCG.top5Products.some(p => /nữ/i.test(p.n) && !/nam/i.test(p.n) && /vàng/i.test(`${p.n} ${p.m || ''}`));
+    assert.ok(hasNamDo && hasNuVang, `Top 4 must include both Nam Đỏ & Nữ Vàng: ${rPairCG.top5Products.map(p => p.n).join(' | ')}`);
+
+    const rPairTC = runPrefilter('áo dài đỏ và bà ba vàng');
+    assert.equal(rPairTC.queryMode, 'RAG_TOP5');
+    const hasAoDaiDo = rPairTC.top5Products.some(p => /áo dài/i.test(p.n) && /đỏ/i.test(`${p.n} ${p.m || ''}`));
+    const hasBaBaVang = rPairTC.top5Products.some(p => /bà ba/i.test(p.n) && /vàng/i.test(`${p.n} ${p.m || ''}`));
+    assert.ok(hasAoDaiDo && hasBaBaVang, `Top 4 must include both Áo Dài Đỏ & Bà Ba Vàng: ${rPairTC.top5Products.map(p => p.n).join(' | ')}`);
+
+    const rBalG = runPrefilter('bà ba cho nam và nữ');
+    assert.equal(rBalG.queryMode, 'RAG_TOP5');
+    assert.ok(rBalG.top5Products.some(p => /nam/i.test(p.n) && !/nữ/i.test(p.n)) && rBalG.top5Products.some(p => /nữ/i.test(p.n)), 'Top 4 must balance both Nam & Nữ');
+    console.log('[PASS] 93. Multi-attribute pairing (Color×Gender, Type×Color) & Top-4 gender/color balancing verified');
   } finally {
     clearMemory('unit-mem-test');
     proc.kill();

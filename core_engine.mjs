@@ -2396,7 +2396,142 @@ const __prefilterOut = items.map(item => {
     };
   }
 
-  const diversified = diversifyTop(scored, 60);
+  // === MULTI-ATTRIBUTE PAIRING & BALANCED TOP-4 (Chống ghép chéo Màu×Giới tính, Loại×Giới tính, Loại×Màu) ===
+  const itemMatchesColorPair = (p, col) => {
+    const colNorm = normVi(col);
+    const mNormP = normVi(p.m || '');
+    const nNormP = normVi(p.n || '');
+    const tNormP = normVi(p.t || '');
+    return hasNormWord(mNormP, colNorm) || hasNormWord(nNormP, colNorm) || hasNormWord(tNormP, colNorm);
+  };
+  const itemMatchesGenderPair = (p, g) => {
+    const gNorm = normVi(g);
+    const nNormP = normVi(p.n || '');
+    const cNormP = normVi(p.c || '');
+    const tNormP = normVi(p.t || '');
+    const hasNam = hasNormWord(nNormP, 'nam') || hasNormWord(cNormP, 'nam') || hasNormWord(tNormP, 'nam') || hasNormWord(nNormP, 'be trai');
+    const hasNu = hasNormWord(nNormP, 'nu') || hasNormWord(cNormP, 'nu') || hasNormWord(tNormP, 'nu') || hasNormWord(nNormP, 'be gai');
+    const hasKid = isKidsProduct(p);
+    if (gNorm === 'nam') return hasNam && !hasNu;
+    if (gNorm === 'nu') return hasNu && !hasNam;
+    if (gNorm === 'be trai') return (hasNormWord(nNormP, 'be trai') || (hasKid && hasNam)) && !hasNu;
+    if (gNorm === 'be gai') return (hasNormWord(nNormP, 'be gai') || (hasKid && hasNu)) && !hasNam;
+    if (gNorm === 'tre em' || gNorm === 'be') return hasKid;
+    return hasNormWord(`${nNormP} ${cNormP} ${tNormP}`, gNorm);
+  };
+  const itemMatchesTypePair = (p, tp) => {
+    const tNfcL = String(tp || '').toLowerCase();
+    const nL = String(p.n || '').toLowerCase();
+    const cL = String(p.c || '').toLowerCase();
+    const tL = String(p.t || '').toLowerCase();
+    return hasCompatibleViPhrase(nL, tNfcL) || hasCompatibleViPhrase(cL, tNfcL) || hasCompatibleViPhrase(tL, tNfcL);
+  };
+
+  let pairedGroups = null;
+  if (!restJson.hasUserImage && scored.length > 0) {
+    // 1. Color × Gender pairs (e.g. "màu đỏ cho nam và vàng cho nữ", "nam màu đỏ nữ màu vàng", "nam đỏ nữ vàng")
+    if (detectedColors.length >= 2 && detectedGenders.length >= 2) {
+      const cgPairs = [];
+      for (const col of detectedColors) {
+        const cEsc = escapeRe(normVi(col));
+        for (const g of detectedGenders) {
+          const gEsc = escapeRe(normVi(g));
+          const p1 = new RegExp(`(?:^|\\s)(?:mau\\s+)?${cEsc}(?:\\s+(?:cho|cua|danh\\s+cho))?\\s+${gEsc}(?:$|\\s|[,.;:!?/()])`, 'i');
+          const p2 = new RegExp(`(?:^|\\s)${gEsc}(?:\\s+(?:mac|thue|lay|chon|mau))?\\s+(?:mau\\s+)?${cEsc}(?:$|\\s|[,.;:!?/()])`, 'i');
+          if (p1.test(chatNorm) || p2.test(chatNorm)) {
+            if (!cgPairs.some(x => x.col === col && x.g === g)) cgPairs.push({ col, g });
+          }
+        }
+      }
+      if (cgPairs.length >= 2) {
+        const exactBuckets = cgPairs.map(pair =>
+          scored.filter(p => itemMatchesColorPair(p, pair.col) && itemMatchesGenderPair(p, pair.g))
+        );
+        if (exactBuckets.some(b => b.length > 0)) {
+          pairedGroups = exactBuckets;
+        }
+      }
+    }
+    // 2. Type × Gender pairs (e.g. "áo dài cho nữ và vest cho nam", "nam mặc vest nữ mặc áo dài")
+    if (!pairedGroups && baseRequiredTypes.length >= 2 && detectedGenders.length >= 2) {
+      const tgPairs = [];
+      for (const tp of baseRequiredTypes) {
+        const tEsc = escapeRe(normVi(tp));
+        for (const g of detectedGenders) {
+          const gEsc = escapeRe(normVi(g));
+          const p1 = new RegExp(`(?:^|\\s)${tEsc}(?:\\s+(?:cho|cua|danh\\s+cho))?\\s+${gEsc}(?:$|\\s|[,.;:!?/()])`, 'i');
+          const p2 = new RegExp(`(?:^|\\s)${gEsc}(?:\\s+(?:mac|thue|lay|bo|do))?\\s+${tEsc}(?:$|\\s|[,.;:!?/()])`, 'i');
+          if (p1.test(chatNorm) || p2.test(chatNorm)) {
+            if (!tgPairs.some(x => x.tp === tp && x.g === g)) tgPairs.push({ tp, g });
+          }
+        }
+      }
+      if (tgPairs.length >= 2) {
+        const exactBuckets = tgPairs.map(pair =>
+          scored.filter(p => itemMatchesTypePair(p, pair.tp) && itemMatchesGenderPair(p, pair.g))
+        );
+        if (exactBuckets.some(b => b.length > 0)) {
+          pairedGroups = exactBuckets;
+        }
+      }
+    }
+    // 3. Type × Color pairs (e.g. "áo dài đỏ và bà ba vàng", "vest đen với đầm đỏ")
+    if (!pairedGroups && baseRequiredTypes.length >= 2 && detectedColors.length >= 2) {
+      const tcPairs = [];
+      for (const tp of baseRequiredTypes) {
+        const tEsc = escapeRe(normVi(tp));
+        for (const col of detectedColors) {
+          const cEsc = escapeRe(normVi(col));
+          const p1 = new RegExp(`(?:^|\\s)${tEsc}(?:\\s+mau)?\\s+${cEsc}(?:$|\\s|[,.;:!?/()])`, 'i');
+          if (p1.test(chatNorm)) {
+            if (!tcPairs.some(x => x.tp === tp && x.col === col)) tcPairs.push({ tp, col });
+          }
+        }
+      }
+      if (tcPairs.length >= 2) {
+        const exactBuckets = tcPairs.map(pair =>
+          scored.filter(p => itemMatchesTypePair(p, pair.tp) && itemMatchesColorPair(p, pair.col))
+        );
+        if (exactBuckets.some(b => b.length > 0)) {
+          pairedGroups = exactBuckets;
+        }
+      }
+    }
+    // 4. Unpaired multi-gender or multi-color balance (e.g. "bà ba cho nam và nữ" or "bà ba đỏ và vàng")
+    if (!pairedGroups && detectedGenders.length >= 2) {
+      const gBuckets = detectedGenders.map(g => scored.filter(p => itemMatchesGenderPair(p, g)));
+      if (gBuckets.filter(b => b.length > 0).length >= 2) pairedGroups = gBuckets;
+    } else if (!pairedGroups && detectedColors.length >= 2) {
+      const cBuckets = detectedColors.map(c => scored.filter(p => itemMatchesColorPair(p, c)));
+      if (cBuckets.filter(b => b.length > 0).length >= 2) pairedGroups = cBuckets;
+    }
+  }
+
+  let diversified = [];
+  if (pairedGroups && pairedGroups.some(b => b.length > 0)) {
+    const divBuckets = pairedGroups.map(b => diversifyTop(b, 30));
+    const seenU = new Set();
+    let round = 0;
+    while (diversified.length < 60) {
+      let added = false;
+      for (const b of divBuckets) {
+        if (round < b.length) {
+          const cand = b[round];
+          const key = cand.u || cand.sku || cand.n;
+          if (!seenU.has(key)) {
+            seenU.add(key);
+            diversified.push(cand);
+          }
+          added = true;
+        }
+      }
+      if (!added) break;
+      round++;
+    }
+    scored = diversified;
+  } else {
+    diversified = diversifyTop(scored, 60);
+  }
   const allProducts = diversified.map(({ score, _phraseHit, ...rest }) => rest);
   const page4Products = allProducts.slice(0, 4);
   const snCounts = {};

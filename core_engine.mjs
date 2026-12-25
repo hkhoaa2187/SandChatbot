@@ -1204,7 +1204,7 @@ const __prefilterOut = items.map(item => {
   const normRawOnly = normVi(rawTextOnly);
 
   const isAngryOrUnansweredCall = !restJson.hasUserImage &&
-    /(?:goi\s+(?:dien\s+)?hoai|khong\s+ai\s+nghe\s+may|chang\s+ai\s+nghe\s+may|ko\s+ai\s+nghe\s+may|co\s+that\s+su\s+la\s+ban\s+buon|ban\s+buon\s+kieu\s+gi|lam\s+an\s+kieu\s+gi|dich\s+vu\s+te|phuc\s+vu\s+te|buc\s+minh\s+qua|thai\s+do\s+te)/i.test(normRawOnly);
+    /(?:goi\s+(?:dien\s+)?hoai|goi[^.\n]{0,25}(?:khong|ko|chang)\s+ai\s+(?:nghe|tra\s+loi|bat\s+may)|(?:khong|ko|chang)\s+ai\s+(?:nghe\s+may|bat\s+may)|co\s+that\s+su\s+la\s+ban\s+buon|ban\s+buon\s+(?:gi\s+khong|kieu\s+gi)|lam\s+an\s+kieu\s+gi|dich\s+vu\s+te|phuc\s+vu\s+te|buc\s+minh\s+qua|thai\s+do\s+te)/i.test(normRawOnly);
   if (isAngryOrUnansweredCall) {
     const fastOut = JSON.stringify({
       message: 'Dạ Sand Outfit thật sự xin lỗi vì đã để bạn gọi mà chưa có nhân viên bắt máy kịp thời do lượng khách đang quá tải ạ. Shop đã tiếp nhận ngay và chuyển quản lý/nhân viên phụ trách hỗ trợ bạn trực tiếp ngay bây giờ (nếu cần gấp bạn cũng có thể gọi số khẩn 0708265807 hoặc nhắn nội dung cần hỗ trợ tại đây ạ).',
@@ -2581,7 +2581,7 @@ export function splitOrMergeBatchMessages(items = []) {
     const raw = String(it?.text || it?.message || '');
     const n = normBatchText(raw);
     return /https?:\/\/(?!(?:www\.)?sandoutfit\.com\b|(?:cdn|product)\.hstatic\.net\b)[^\s]+/i.test(raw) ||
-      /(?:phoi\s+thu\s+giup|phoi\s+do\s+giup|phoi\s+giup|tu\s+van\s+phoi|mua\s+bai\s+nay|nhay\s+bai\s+nay|dien\s+bai\s+nay|theo\s+bai\s+nay|theo\s+clip|theo\s+video|goi\s+(?:dien\s+)?hoai|khong\s+ai\s+nghe\s+may|ko\s+ai\s+nghe\s+may|co\s+that\s+su\s+la\s+ban\s+buon|ban\s+buon\s+kieu\s+gi|lam\s+an\s+kieu\s+gi)/i.test(n);
+      /(?:phoi\s+thu\s+giup|phoi\s+do\s+giup|phoi\s+giup|tu\s+van\s+phoi|mua\s+bai\s+nay|nhay\s+bai\s+nay|dien\s+bai\s+nay|theo\s+bai\s+nay|theo\s+clip|theo\s+video|goi\s+(?:dien\s+)?hoai|goi[^.\n]{0,25}(?:khong|ko|chang)\s+ai\s+(?:nghe|tra\s+loi|bat\s+may)|(?:khong|ko|chang)\s+ai\s+(?:nghe\s+may|bat\s+may)|co\s+that\s+su\s+la\s+ban\s+buon|ban\s+buon\s+(?:gi\s+khong|kieu\s+gi)|lam\s+an\s+kieu\s+gi)/i.test(n);
   });
   if (hasExternalMediaOrCustomStyle) {
     const first = { ...list[0] };
@@ -2651,15 +2651,16 @@ export function splitOrMergeBatchMessages(items = []) {
     const prevHasType = findBatchTypes(prev.text).length > 0;
     const curIsBooking = /(?:\b\d+\s*(?:bo|cai|doi|chiec|set)\b.*(?:ngay\s*\d|mung\s*\d|\d{1,2}\/\d{1,2}|size\s+[a-z0-9]+))|(?:(?:ngay\s*\d|mung\s*\d|\d{1,2}\/\d{1,2}).*\b\d+\s*(?:bo|cai|doi|chiec|set)\b)/i.test(normBatchText(cur.text));
 
-    // Keep separate for media/quote or product + separate booking/handoff
+    // Keep separate ONLY for media/quote, product + separate booking/handoff, or 2 genuinely distinct independent intents
     if (hasSeparateMediaOrQuote || (prevHasType && curIsBooking)) {
       merged.push(cur);
     } else if (isPureFragment(cur.text) || isContinuationToPrev(prev.text, cur.text)) {
       prev.text = [prev.text, cur.text].filter(Boolean).join('\n');
-    } else if (hasIndependentIntent(cur.text)) {
+    } else if (hasIndependentIntent(prev.text) && hasIndependentIntent(cur.text)) {
       merged.push(cur);
     } else {
-      merged.push(cur);
+      // Smart default: merge consecutive chat messages into 1 turn so AI replies once with full context
+      prev.text = [prev.text, cur.text].filter(Boolean).join('\n');
     }
   }
   return merged;

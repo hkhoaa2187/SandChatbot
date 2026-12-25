@@ -1477,6 +1477,11 @@ try {
       { text: 'có thật sự là bán buôn không' }
     ]);
     assert.equal(mergedAngry.length, 1, 'Angry multi-message complaint must merge into 1 turn');
+    const mergedAngry2 = splitOrMergeBatchMessages([
+      { text: 'shop có bán buôn gì không vậy' },
+      { text: 'sao gọi không ai trả lời' }
+    ]);
+    assert.equal(mergedAngry2.length, 1, 'Consecutive complaint burst ("bán buôn gì không" + "gọi không ai trả lời") must merge into 1 turn');
     clearMemory('angry-92');
     const jAngry = await postChat('angry-92', mergedAngry[0].text);
     assert.equal(jAngry.status, 'replied');

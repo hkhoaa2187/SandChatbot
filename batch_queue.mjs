@@ -4,7 +4,7 @@
  * dropping or racing messages that arrive while the bot is still responding.
  */
 
-export function createThreadBatchQueue({ debounceMs = 4500, drainDelayMs = 600, onProcessBatch } = {}) {
+export function createThreadBatchQueue({ debounceMs = 8000, drainDelayMs = 600, onProcessBatch } = {}) {
   if (typeof onProcessBatch !== 'function') {
     throw new Error('onProcessBatch function is required');
   }

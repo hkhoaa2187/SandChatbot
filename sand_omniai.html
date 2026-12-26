@@ -576,8 +576,8 @@
               <button type="button" id="modeStaffBtn" onclick="setComposerMode('staff')">Nhân viên (Mute 12h)</button>
             </div>
             <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#334155;font-weight:600;cursor:pointer;" title="Gom nhiều tin khách gửi liên tiếp trong 4.5 giây trước khi bot trả lời (giống Zalo thật)">
-              <input type="checkbox" id="debounceModeToggle" />
-              <span>Gom tin 4.5s</span>
+              <input type="checkbox" id="debounceModeToggle" checked disabled />
+              <span>Gom tin 8s (Luôn bật)</span>
             </label>
             <div class="quick-chips">
               <button class="q-chip" onclick="quickAsk('shop có tứ thân không ạ')">Tứ thân?</button>
@@ -1800,7 +1800,7 @@
     }
 
     async function dispatchTurn(session, extra) {
-      const useDebounce = Boolean(document.getElementById('debounceModeToggle')?.checked) && !extra?.isSelf;
+      const useDebounce = !extra?.isSelf;
       const bodyObj = {
         channel: session.channel || 'zalo_oa',
         pageLabel: session.pageLabel || '',

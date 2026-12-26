@@ -525,7 +525,7 @@ async function handleBatchTurns(threadId, batchItems) {
 }
 
 const chatBatchQueue = createThreadBatchQueue({
-  debounceMs: Number(process.env.SAND_DEBOUNCE_MS || 4500),
+  debounceMs: Number(process.env.SAND_DEBOUNCE_MS || 8000),
   drainDelayMs: 600,
   onProcessBatch: handleBatchTurns
 });

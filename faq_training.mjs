@@ -367,7 +367,7 @@ const FAQ_RULES = [
   },
   {
     id: 'shipping_inner_city',
-    test: (n) => /giao\s+qua|giao\s+hang|phi\s+ship|ship\s+(?:qua\s+)?(?:quan|noi\s+thanh|hcm|sai\s+gon)|grab|ahamove|xanh\s+sm|noi\s+thanh|binh\s+thanh|tan\s+binh|thu\s+duc|go\s+vap|phu\s+nhuan|tan\s+phu|binh\s+tan/i.test(n),
+    test: (n) => /co\s+(?:ho\s+tro\s+|nhan\s+)?(?:book\s+|dat\s+)?ship|giao\s+qua|giao\s+hang|phi\s+ship|ship\s+(?:qua\s+)?(?:quan|noi\s+thanh|hcm|sai\s+gon)|grab|ahamove|xanh\s+sm|noi\s+thanh|binh\s+thanh|tan\s+binh|thu\s+duc|go\s+vap|phu\s+nhuan|tan\s+phu|binh\s+tan/i.test(n),
     answer: 'Dạ nội thành TP.HCM shop có hỗ trợ book ship hỏa tốc Grab / Ahamove / Xanh SM ạ: khách chuyển khoản đủ 100% tiền thuê + tiền thế chân rồi shop book ship (phí ship khách chịu cả 2 chiều đi và về). Tiền thế chân sẽ được hoàn trong 24h sau khi shop nhận đủ trang phục ạ!'
   },
   {

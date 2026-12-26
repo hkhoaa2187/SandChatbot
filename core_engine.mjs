@@ -1312,7 +1312,7 @@ const __prefilterOut = items.map(item => {
     (hasActiveCtx || /(?:mau\s+(?:nay|do|tren|vua\s+roi|so\s*\d+)|bo\s+(?:nay|do|tren|so\s*\d+)|set\s+(?:nay|do|tren|so\s*\d+)|cai\s+(?:nay|do|tren|so\s*\d+)|san\s+pham\s+nay|cua\s+(?:mau|bo|set|cai|no)|goc\s+chup|can\s+canh|mat\s+sau|mac\s+that)/i.test(normRawOnly));
   const asksPickupShippingHandoff = !asksReturnShippingAddress &&
     /(?:book\s+ship|dat\s+ship|goi\s+ship|goi\s+grab|dat\s+grab|book\s+grab|ship\s+(?:qua\s+)?lay|lay\s+do.*ship|giao\s+di|ship\s+di)/i.test(normRawOnly) &&
-    !/(?:bao\s+nhieu|phi\s+ship|tinh\s+phi|gia\s+ship|co\s+ship.*khong|co\s+giao.*khong|co\s+nhan\s+book\s+ship)/i.test(normRawOnly);
+    !/(?:bao\s+nhieu|phi\s+ship|tinh\s+phi|gia\s+ship|co\s+(?:ho\s+tro\s+|nhan\s+)?(?:book\s+|dat\s+)?ship|co\s+giao.*khong|hay\s+phai\s+toi\s+shop)/i.test(normRawOnly);
   const hasForceHandoff = hasExternalNonShopLink || hasCustomStylingOrChoreo || hasExchangeOrReturnIssue || hasProvincialShip || asksPickupShippingHandoff || asksMoreSamplePhotos || (tailorMatch && (tailorQty === null || tailorQty >= 10)) || /(?:chiết\s+khấu|khiếu\s+nại)/i.test(rawLower);
   const qtyMatch = rawTextOnly.match(/(?:\b\d+\s*(?:bộ|bo|cái|cai|chiếc|chiec|đôi|doi|set|cặp|cap|đồ|do|người|nguoi)|\b(?:số\s+lượng|so\s+luong|sl)\s*:?\s*\d+|\bmột\s+(?:bộ|cặp|đôi|set)|\bchỉ\s+1)(?=\s|$|[.,!?;:])/i);
   const dateMatch = rawTextOnly.match(/(?:ngày\s*\d+(?:\s*[\/\-]\s*\d+)?|mùng\s*\d+|thứ\s*[2-7]|chủ\s*nhật|cuối\s*tuần|hôm\s*nay|ngày\s*mai|ngày\s*mốt|\bmai|\bmốt|tuần\s*sau|tuần\s*tới|tháng\s*\d+|\d{1,2}\s*[\/\-]\s*\d{1,2})(?=\s|$|[.,!?;:])/i);

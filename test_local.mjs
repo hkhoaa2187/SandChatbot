@@ -1363,6 +1363,7 @@ const server = http.createServer(async (req, res) => {
           rawBody: raw,
           config: { appSecret: fbCfg.appSecret }
         });
+        console.log(`[Facebook Webhook POST] ver.ok=${ver.ok} reason=${ver.reason || 'ok'} entries=${Array.isArray(body?.entry) ? body.entry.length : 0}`);
         if (!ver.ok) {
           sendJson(res, ver.status || 401, { ok: false, error: ver.reason });
           return;
@@ -1372,6 +1373,7 @@ const server = http.createServer(async (req, res) => {
           sentMessageIds: fbSentMids
         });
         const actionable = events.filter((ev) => !ev.isNonMessageEvent && !ev.ignoreAsBotSelfEcho);
+        console.log(`[Facebook Webhook Events] total=${events.length} actionable=${actionable.length} details=${JSON.stringify(events.map(e => ({ uid: e.rawUserId, isSelf: e.isSelf, ignore: e.ignoreAsBotSelfEcho, nonMsg: e.isNonMessageEvent, text: (e.text || '').slice(0, 40) })))}`);
         if (actionable.length === 0) {
           const reason = events.some((ev) => ev.ignoreAsBotSelfEcho) ? 'bot_self_echo_ignored' : 'non_message_event';
           sendJson(res, 200, { ok: true, ignored: true, reason, channel: 'facebook' });

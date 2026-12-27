@@ -3,141 +3,483 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sand Outfit | Sand OmniAI (Omnichannel Hub — Không n8n)</title>
+  <title>Sand Outfit | Sand OmniAI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,300..700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --nav-bg: #1B2432;
-      --nav-hover: #273347;
-      --nav-active: #0F62FE;
-      --bg: #F3F6F9;
-      --card: #FFFFFF;
-      --border: #E2E8F0;
-      --text: #0F172A;
-      --muted: #475569;
-      --blue: #0052CC;
-      --blue-soft: #EFF6FF;
-      --green: #047857;
-      --green-soft: #ECFDF5;
-      --amber: #B45309;
-      --amber-soft: #FFFBEB;
-      --red: #B91C1C;
-      --red-soft: #FEF2F2;
-      --fb: #1558B0;
-      --zoa: #0052CC;
-      --zalo: #0369A1;
-      --tiktok: #111827;
-      --shopee: #C2410C;
-      --web: #0F766E;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      font-size: 13px;
+      /* Exact Gemini DESIGN.md Pro Tokens */
+      --primary: #9dd2ff;
+      --on-primary: #000000;
+      --link: #0b57d0;
+      --glow: #c2e2fd;
+      --canvas: #faf9f9;
+      --surface: #ffffff;
+      --surface-chip: #f2f0f0;
+      --ink: #1f1f1f;
+      --ink-black: #000000;
+      --ink-muted: #444746;
+      --ink-icon: #727676;
+      --ink-quiet: #737373;
+      --on-image: #ffffff;
+
+      /* Compatibility aliases */
+      --bg: var(--canvas);
+      --card: var(--surface);
+      --border: rgba(31, 31, 31, 0.08);
+      --text: var(--ink);
+      --muted: var(--ink-muted);
+      --blue: var(--link);
+      --blue-soft: #eef5fd;
+      --green: #0f5132;
+      --green-soft: #e6f4ea;
+      --amber: #7c4a03;
+      --amber-soft: #fef7e0;
+      --red: #b3261e;
+      --red-soft: #fce8e6;
+
+      /* Channel badges (WCAG AA >= 4.5:1) */
+      --fb: #0b57d0;
+      --zoa: #0052cc;
+      --zalo: #0369a1;
+      --tiktok: #1f1f1f;
+      --shopee: #c2410c;
+      --web: #0f766e;
+
+      /* Radii & Shadows */
+      --r-sm: 20px;
+      --r-md: 28px;
+      --r-lg: 32px;
+      --r-xl: 40px;
+      --r-full: 9999px;
+      --shadow-1: 0 0 20px rgba(0, 0, 0, 0.04);
+      --shadow-2: 0 2px 8px -2px rgba(0, 0, 0, 0.16);
     }
 
-    /* === TOP NAV === */
-    .topbar {
-      height: 52px;
-      background: var(--nav-bg);
-      color: #fff;
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
+    body {
+      font-family: "Google Sans Flex", "Google Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--canvas);
+      color: var(--ink);
+      height: 100vh;
+      display: flex;
+      overflow: hidden;
+      font-size: 15px;
+      line-height: 20px;
+      letter-spacing: 0;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* === GEMINI APP SHELL: 288px WHITE LEFT RAIL + WARM OFF-WHITE CANVAS === */
+    .app-shell {
+      display: flex;
+      width: 100%;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--canvas);
+    }
+
+    /* Left White Rail (no border, tonal separation) */
+    .nav-rail {
+      width: 288px;
+      min-width: 288px;
+      height: 100vh;
+      background: var(--surface);
+      color: var(--ink);
+      display: flex;
+      flex-direction: column;
+      padding: 12px 15px 12px;
+      flex-shrink: 0;
+      transition: width .2s ease, min-width .2s ease, padding .2s ease, opacity .15s ease;
+      z-index: 30;
+    }
+    .app-shell.rail-collapsed .nav-rail {
+      width: 0;
+      min-width: 0;
+      padding-left: 0;
+      padding-right: 0;
+      overflow: hidden;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .rail-top-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 14px;
+      height: 40px;
+      margin-bottom: 16px;
+      padding: 0 2px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 18px;
+      font-weight: 450;
+      color: var(--ink);
+      white-space: nowrap;
+      letter-spacing: 0;
+    }
+    .brand-sparkle {
+      width: 22px;
+      height: 22px;
       flex-shrink: 0;
-      border-bottom: 1px solid #0f172a;
-      gap: 12px;
-      position: relative;
-      z-index: 40;
     }
-    .topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; overflow-x: auto; scrollbar-width: none; }
-    .topbar-left::-webkit-scrollbar { display: none; }
-    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; white-space: nowrap; flex-shrink: 0; }
-    .brand-logo {
-      width: 28px; height: 28px; border-radius: 6px;
-      background: #1D4ED8; color: #FFFFFF;
-      display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px;
+    .rail-toggle-btn {
+      width: 36px;
+      height: 36px;
+      border: none;
+      background: transparent;
+      color: var(--ink-quiet);
+      border-radius: var(--r-full);
+      padding: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background .15s;
     }
-    .nav-tabs { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
-    .nav-tab {
-      background: transparent; border: none; color: #CBD5E1; cursor: pointer;
-      padding: 7px 10px; border-radius: 6px; font-size: 13px; font-weight: 600;
-      display: inline-flex; align-items: center; gap: 6px; transition: .15s; white-space: nowrap;
-    }
-    .nav-tab:hover { background: var(--nav-hover); color: #fff; }
-    .nav-tab.active { background: #2D4059; color: #fff; box-shadow: inset 0 -2px 0 #60A5FA; }
-    .nav-badge {
-      background: #B91C1C; color: #fff; font-size: 11px; font-weight: 700;
-      padding: 1px 6px; border-radius: 999px; line-height: 1.3;
-    }
-    .nav-badge.amber { background: #B45309; }
-    .nav-badge.sky { background: #0369A1; }
+    .rail-toggle-btn:hover { background: var(--surface-chip); color: var(--ink-black); }
 
-    .topbar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-    .sim-pill {
-      font-size: 11px; padding: 4px 9px; border-radius: 999px; font-weight: 600;
-      background: rgba(16, 185, 129, 0.16); color: #6EE7B7; border: 1px solid rgba(16,185,129,.35);
+    .rail-nav-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .nav-tab {
+      width: 100%;
+      height: 36px;
+      border: none;
+      background: transparent;
+      color: var(--ink-black);
+      border-radius: var(--r-full);
+      padding: 0 12px 0 10px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 400;
+      line-height: 17px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      transition: background .12s;
+      white-space: nowrap;
+      text-align: left;
+    }
+    .nav-tab:hover { background: var(--surface-chip); }
+    .nav-tab.active {
+      background: var(--surface-chip);
+      color: var(--ink-black);
+      font-weight: 540;
+    }
+    .nav-tab-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .nav-tab svg { width: 18px; height: 18px; color: var(--ink-muted); flex-shrink: 0; }
+    .nav-tab.active svg { color: var(--ink-black); }
+    .nav-badge {
+      background: var(--surface-chip);
+      color: var(--ink-black);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 1px 8px;
+      border-radius: var(--r-full);
+      line-height: 18px;
+    }
+    .nav-tab.active .nav-badge { background: var(--surface); }
+    .nav-badge.alert-red { background: var(--red-soft); color: var(--red); }
+
+    .rail-notice {
+      margin-top: 14px;
+      padding: 8px 10px;
+      font-size: 13px;
+      line-height: 18px;
+      color: var(--ink-muted);
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .rail-notice a, .rail-link-inline {
+      color: var(--link);
+      text-decoration: underline dotted;
+      cursor: pointer;
+      background: none;
+      border: none;
+      font: inherit;
+      padding: 0;
+    }
+
+    .rail-spacer { flex: 1; }
+
+    .rail-footer {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 10px;
+    }
+    .rail-location {
+      padding: 0 6px 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .rail-loc-city {
+      font-size: 15px;
+      font-weight: 370;
+      line-height: 20px;
+      color: var(--link);
+      text-decoration: underline dotted;
+      text-underline-offset: 3px;
+    }
+    .rail-loc-sub {
+      font-size: 13px;
+      line-height: 17px;
+      color: var(--ink-quiet);
+    }
+    .rail-channel-select {
+      width: 100%;
+      height: 36px;
+      border: none;
+      background: var(--surface-chip);
+      color: var(--ink-black);
+      border-radius: var(--r-full);
+      padding: 0 14px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      outline: none;
+      cursor: pointer;
+    }
+    .pill-primary {
+      background: var(--primary);
+      color: var(--on-primary);
+      border: none;
+      border-radius: var(--r-full);
+      height: 36px;
+      padding: 0 16px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 20px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: filter .12s;
+    }
+    .pill-primary:hover { filter: brightness(0.95); }
+    .pill-chip {
+      background: var(--surface-chip);
+      color: var(--ink-black);
+      border: none;
+      border-radius: var(--r-full);
+      height: 36px;
+      padding: 0 14px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 20px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: filter .12s;
+    }
+    .pill-chip:hover { filter: brightness(0.96); }
+    .pill-link {
+      background: transparent;
+      color: var(--link);
+      border: none;
+      border-radius: var(--r-full);
+      height: 40px;
+      padding: 0 12px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 20px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: background .12s;
+    }
+    .pill-link:hover { background: var(--surface-chip); }
+
+    /* Main Canvas (right of rail) */
+    .main-stage {
+      flex: 1;
+      min-width: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--canvas);
+      position: relative;
+      overflow: hidden;
+    }
+    /* Signature Gemini soft radial sky-blue glow — ONLY on main canvas, never behind rail */
+    .glow-backdrop {
+      position: absolute;
+      left: 50%;
+      bottom: -40px;
+      transform: translateX(-50%);
+      width: min(860px, 92%);
+      height: 340px;
+      background: radial-gradient(ellipse at center, rgba(194, 226, 253, 0.72) 0%, rgba(246, 249, 252, 0.36) 52%, rgba(250, 249, 249, 0) 76%);
+      filter: blur(28px);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Borderless Top Bar */
+    .topbar {
+      height: 52px;
+      background: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 20px 4px;
+      flex-shrink: 0;
+      position: relative;
+      z-index: 25;
+      gap: 10px;
+    }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .rail-open-btn {
+      display: none;
+    }
+    .app-shell.rail-collapsed .rail-open-btn {
+      display: inline-flex;
+    }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+
+    .waiting-top-btn {
+      background: var(--surface-chip);
+      color: var(--ink-black);
+      border: none;
+      border-radius: var(--r-full);
+      height: 36px;
+      padding: 0 14px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       white-space: nowrap;
     }
-    .engine-pill {
-      font-size: 11px; padding: 4px 9px; border-radius: 999px; font-weight: 600;
-      background: rgba(59, 130, 246, 0.2); color: #93C5FD; border: 1px solid rgba(59,130,246,.35);
-      cursor: pointer; white-space: nowrap;
+    .waiting-top-btn.has-waiting {
+      background: var(--red-soft);
+      color: var(--red);
+    }
+    .urgent-btn {
+      background: var(--primary);
+      color: var(--on-primary);
+      border: none;
+      border-radius: var(--r-full);
+      height: 36px;
+      padding: 0 14px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .urgent-btn:hover { filter: brightness(0.95); }
+    .urgent-btn.paused {
+      background: var(--red);
+      color: #ffffff;
     }
 
-    /* Channel Switcher Button & Popover (Exact Sapo style) */
+    /* Channel Picker Dropdown */
     .page-picker-wrap { position: relative; }
     .page-picker-btn {
-      background: #273347; border: 1px solid #3B4C66; color: #fff;
-      padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 12.5px; font-weight: 600;
-      display: inline-flex; align-items: center; gap: 8px;
+      background: var(--surface-chip);
+      color: var(--ink-black);
+      border: none;
+      border-radius: var(--r-full);
+      height: 36px;
+      padding: 0 14px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
     }
-    .page-picker-btn:hover { background: #32425B; }
+    .page-picker-btn:hover { filter: brightness(0.96); }
     .page-dropdown {
-      position: absolute; right: 0; top: 44px; width: 390px; max-height: 520px;
-      background: #fff; color: var(--text); border: 1px solid var(--border);
-      border-radius: 10px; box-shadow: 0 18px 40px rgba(15, 23, 42, .22);
-      display: none; flex-direction: column; overflow: hidden; z-index: 100;
+      position: absolute;
+      right: 0;
+      top: 44px;
+      width: 390px;
+      max-height: 520px;
+      background: var(--surface);
+      color: var(--ink);
+      border-radius: var(--r-md);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.12);
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+      z-index: 100;
     }
     .page-dropdown.open { display: flex; }
-    .pd-head { padding: 12px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 14px; }
-    .pd-search { padding: 10px 14px 8px; display: flex; gap: 8px; align-items: center; }
+    .pd-head { padding: 14px 18px 10px; display: flex; align-items: center; justify-content: space-between; font-weight: 540; font-size: 15px; }
+    .pd-search { padding: 4px 16px 10px; display: flex; gap: 8px; align-items: center; }
     .pd-search input {
-      flex: 1; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 12.5px; outline: none;
+      flex: 1; padding: 8px 14px; border: none; background: var(--surface-chip); border-radius: var(--r-full); font-family: inherit; font-size: 13px; outline: none;
     }
-    .pd-search input:focus { border-color: var(--blue); }
-    .pd-chips { padding: 4px 14px 10px; display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--border); }
+    .pd-chips { padding: 4px 16px 12px; display: flex; flex-wrap: wrap; gap: 6px; }
     .pd-chip {
-      padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
-      border: 1px solid var(--border); background: #F8FAFC; color: #334155; cursor: pointer;
+      padding: 5px 12px; border-radius: var(--r-full); font-size: 12.5px; font-weight: 500;
+      border: none; background: var(--surface-chip); color: var(--ink-black); cursor: pointer;
     }
-    .pd-chip.active { background: #EFF6FF; color: var(--blue); border-color: #93C5FD; }
-    .pd-all { padding: 8px 14px; border-bottom: 1px solid #F1F5F9; display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
-    .pd-list { overflow-y: auto; max-height: 270px; padding: 4px 0; }
-    .pd-row {
-      padding: 8px 14px; display: flex; align-items: center; gap: 10px; cursor: pointer;
-    }
-    .pd-row:hover { background: #F8FAFC; }
-    .pd-row.selected { background: #EFF6FF; }
+    .pd-chip.active { background: var(--primary); color: var(--on-primary); }
+    .pd-all { padding: 8px 18px; display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 13px; cursor: pointer; }
+    .pd-list { overflow-y: auto; max-height: 260px; padding: 4px 8px; }
+    .pd-row { padding: 8px 10px; border-radius: 16px; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+    .pd-row:hover { background: var(--canvas); }
+    .pd-row.selected { background: var(--blue-soft); }
     .pd-row-info { flex: 1; min-width: 0; }
-    .pd-row-name { font-weight: 600; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .pd-row-id { font-size: 11px; color: var(--muted); }
-    .pd-foot { padding: 10px 14px; border-top: 1px solid var(--border); display: flex; gap: 8px; }
+    .pd-row-name { font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pd-row-id { font-size: 12px; color: var(--ink-muted); }
+    .pd-foot { padding: 12px 16px 14px; display: flex; gap: 8px; }
     .pd-apply {
-      flex: 1; background: var(--blue); color: #fff; border: none; border-radius: 7px;
-      padding: 8px; font-weight: 700; cursor: pointer;
+      flex: 1; background: var(--primary); color: var(--on-primary); border: none; border-radius: var(--r-full);
+      height: 38px; font-family: inherit; font-size: 14px; font-weight: 500; cursor: pointer;
     }
 
-    /* Platform badges */
+    /* Platform Badges (pill) */
     .plat-badge {
       display: inline-flex; align-items: center; justify-content: center;
-      font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; color: #fff; white-space: nowrap;
+      font-size: 11px; font-weight: 540; padding: 2px 8px; border-radius: var(--r-full); color: #fff; white-space: nowrap;
     }
     .plat-facebook { background: var(--fb); }
     .plat-zalo_oa { background: var(--zoa); }
@@ -146,620 +488,889 @@
     .plat-shopee { background: var(--shopee); }
     .plat-website { background: var(--web); }
 
-    /* === MAIN VIEWS === */
-    .view-panel { flex: 1; min-height: 0; display: none; }
+    /* Shared pill buttons */
+    .btn-xs {
+      border: none; background: var(--surface-chip); color: var(--ink-black);
+      height: 30px; padding: 0 12px; border-radius: var(--r-full); cursor: pointer;
+      font-family: inherit; font-size: 12.5px; font-weight: 500;
+      display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    }
+    .btn-xs:hover { filter: brightness(0.95); }
+    .btn-xs.primary { background: var(--primary); color: var(--on-primary); }
+    .btn-xs.danger { background: var(--red-soft); color: var(--red); }
+
+    .btn-md {
+      border: none; background: var(--surface-chip); color: var(--ink-black);
+      height: 36px; padding: 0 16px; border-radius: var(--r-full); cursor: pointer;
+      font-family: inherit; font-size: 14px; font-weight: 500;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+    }
+    .btn-md:hover { filter: brightness(0.95); }
+    .btn-md.primary { background: var(--primary); color: var(--on-primary); }
+    .btn-md.danger { background: var(--red-soft); color: var(--red); }
+
+    /* === VIEW PANELS === */
+    .view-panel { flex: 1; min-height: 0; display: none; position: relative; z-index: 1; }
     .view-panel.active { display: flex; }
 
-    /* === TAB 1: HỘI THOẠI (3-COLUMN SAPO LAYOUT) === */
-    .conv-shell { flex: 1; display: grid; grid-template-columns: 310px 1fr 340px; min-height: 0; }
-
-    /* Left list */
-    .conv-left {
-      background: #fff; border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0;
+    /* === TAB 1: HỘI THOẠI === */
+    .conv-shell {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 300px 1fr 312px;
+      gap: 16px;
+      padding: 6px 20px 12px;
+      min-height: 0;
     }
-    .conv-left-top { padding: 10px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+    .conv-shell.hide-right {
+      grid-template-columns: 300px 1fr;
+    }
+    .conv-shell.hide-right .conv-right { display: none; }
+
+    /* Conversation List Tonal Surface Card */
+    .conv-left {
+      background: var(--surface);
+      border-radius: var(--r-md);
+      box-shadow: var(--shadow-1);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .conv-left-top {
+      padding: 14px 14px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .queue-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      background: var(--canvas);
+      padding: 4px;
+      border-radius: var(--r-full);
+    }
+    .q-tab {
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      height: 30px;
+      padding: 0 6px;
+      border-radius: var(--r-full);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: center;
+      white-space: nowrap;
+    }
+    .q-tab.active { background: var(--surface); color: var(--ink-black); font-weight: 540; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+    .q-tab.waiting.active { background: var(--red-soft); color: var(--red); }
+    .q-tab.waiting.alert { color: var(--red); font-weight: 540; }
+
     .search-row { display: flex; gap: 6px; }
     .search-row input {
-      flex: 1; padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; font-size: 12.5px; outline: none;
-      background: #F8FAFC; color: var(--text);
+      flex: 1;
+      height: 36px;
+      padding: 0 14px;
+      border: none;
+      border-radius: var(--r-full);
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+      background: var(--surface-chip);
+      color: var(--ink);
     }
-    .search-row input::placeholder { color: #475569; opacity: 1; }
-    .search-row input:focus { border-color: var(--blue); background: #fff; }
+    .search-row input::placeholder { color: var(--ink-muted); opacity: 1; }
     .search-row select {
-      padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; font-size: 12px; background: #fff; max-width: 118px;
+      height: 36px;
+      padding: 0 10px;
+      border: none;
+      border-radius: var(--r-full);
+      font-family: inherit;
+      font-size: 12.5px;
+      background: var(--surface-chip);
+      color: var(--ink);
+      max-width: 112px;
+      outline: none;
     }
-    .left-actions { display: flex; gap: 5px; flex-wrap: wrap; }
-    .btn-xs {
-      border: 1px solid var(--border); background: #fff; color: #334155;
-      padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: 11.5px; font-weight: 600;
-      display: inline-flex; align-items: center; gap: 4px;
-    }
-    .btn-xs:hover { background: #F1F5F9; }
-    .btn-xs.primary { background: var(--blue); color: #fff; border-color: var(--blue); }
-    .btn-xs.primary:hover { background: #0055D4; }
-    .btn-xs.danger { color: var(--red); border-color: #FECACA; background: #FEF2F2; }
+    .left-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 
     .hidden-bar {
       display: none; align-items: center; justify-content: space-between;
-      padding: 6px 10px; background: #FFFBEB; border-bottom: 1px solid #FDE68A; font-size: 11.5px; color: #92400E;
+      margin: 0 12px 8px; padding: 6px 12px; background: var(--amber-soft); border-radius: var(--r-full); font-size: 12px; color: var(--amber);
     }
-    .hidden-bar button { border: none; background: #F59E0B; color: #fff; padding: 2px 8px; border-radius: 5px; font-size: 11px; cursor: pointer; font-weight: 600; }
+    .hidden-bar button { border: none; background: var(--surface); color: var(--ink-black); padding: 3px 10px; border-radius: var(--r-full); font-size: 11.5px; cursor: pointer; font-weight: 500; }
 
-    .conv-list { flex: 1; overflow-y: auto; }
+    .conv-list { flex: 1; overflow-y: auto; padding: 4px 8px 10px; display: flex; flex-direction: column; gap: 4px; }
     .conv-item {
-      padding: 10px 12px; border-bottom: 1px solid #F1F5F9; display: flex; align-items: center; gap: 10px;
-      cursor: pointer; position: relative; transition: .1s;
+      padding: 10px 12px;
+      border-radius: 20px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      position: relative;
+      transition: background .12s;
     }
-    .conv-item:hover { background: #F8FAFC; }
-    .conv-item.active { background: #EFF6FF; border-left: 3px solid var(--blue); }
-    .avatar {
-      width: 38px; height: 38px; border-radius: 50%; background: #E2E8F0; color: #1E293B;
-      display: flex; align-items: center; justify-content: center; font-weight: 700; position: relative; flex-shrink: 0;
-    }
-    .avatar.staff { background: #FEF3C7; color: #B45309; }
-    .avatar .dot {
-      position: absolute; right: 0; bottom: 0; width: 10px; height: 10px; border-radius: 50%;
-      background: #10B981; border: 2px solid #fff;
-    }
-    .avatar .dot.muted { background: #EF4444; }
-    .conv-meta { flex: 1; min-width: 0; }
-    .conv-name { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-weight: 600; font-size: 13px; margin-bottom: 3px; }
-    .conv-name-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .conv-prev { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .conv-tags-mini { display: flex; gap: 4px; margin-top: 3px; flex-wrap: wrap; }
-    .tag-mini { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #E0F2FE; color: #0C4A6E; font-weight: 600; }
-    .conv-del-btn {
-      border: none; background: transparent; color: #475569; cursor: pointer; font-size: 13px;
-      padding: 4px 6px; border-radius: 5px; opacity: .75;
-    }
-    .conv-del-btn:hover { background: #FEE2E2; color: var(--red); opacity: 1; }
-    .unread-badge { background: var(--red); color: #fff; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
+    .conv-item:hover { background: var(--canvas); }
+    .conv-item.active { background: var(--surface-chip); }
+    .conv-item.needs-staff { background: #fff6f5; }
+    .conv-item.needs-staff.active { background: var(--red-soft); }
 
-    /* Center chat */
-    .conv-center { display: flex; flex-direction: column; min-height: 0; background: #ECEFF4; }
+    .avatar {
+      width: 36px; height: 36px; border-radius: var(--r-full);
+      background: var(--surface-chip); color: var(--ink-black);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 540; font-size: 13px; position: relative; flex-shrink: 0;
+    }
+    .conv-item.active .avatar { background: var(--surface); }
+    .avatar.staff { background: var(--amber-soft); color: var(--amber); }
+    .avatar .dot {
+      position: absolute; right: 0; bottom: 0; width: 9px; height: 9px; border-radius: 50%;
+      background: #1e8e3e; border: 2px solid var(--surface);
+    }
+    .avatar .dot.muted { background: var(--red); }
+    .conv-meta { flex: 1; min-width: 0; }
+    .conv-name { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-weight: 500; font-size: 13.5px; margin-bottom: 2px; color: var(--ink-black); }
+    .conv-name-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .conv-prev { font-size: 12.5px; color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .conv-tags-mini { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+    .tag-mini { font-size: 11px; padding: 1px 7px; border-radius: var(--r-full); font-weight: 500; }
+    .wait-badge {
+      font-size: 11px; font-weight: 540; padding: 1px 7px; border-radius: var(--r-full);
+      background: var(--red); color: #ffffff; white-space: nowrap;
+    }
+    .inline-bot-btn {
+      border: none; background: var(--surface-chip); color: var(--ink-black);
+      font-family: inherit; font-size: 11.5px; font-weight: 500;
+      padding: 4px 10px; border-radius: var(--r-full); cursor: pointer; white-space: nowrap;
+    }
+    .inline-bot-btn.stop { background: var(--red-soft); color: var(--red); }
+    .inline-bot-btn.start { background: var(--green-soft); color: var(--green); }
+    .conv-del-btn {
+      border: none; background: transparent; color: var(--ink-quiet); cursor: pointer; font-size: 13px;
+      width: 26px; height: 26px; border-radius: var(--r-full); display: inline-flex; align-items: center; justify-content: center;
+    }
+    .conv-del-btn:hover { background: var(--red-soft); color: var(--red); }
+    .unread-badge { background: var(--red); color: #fff; font-size: 11px; font-weight: 540; padding: 1px 7px; border-radius: var(--r-full); }
+
+    /* Center Chat Area (Airy Gemini Canvas) */
+    .conv-center {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: transparent;
+      position: relative;
+    }
     .chat-head {
-      height: 54px; background: #fff; border-bottom: 1px solid var(--border); padding: 0 16px;
-      display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+      height: 52px;
+      padding: 0 8px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
     }
     .chat-head-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .chat-title { font-weight: 700; font-size: 14px; }
-    .chat-sub { font-size: 12.5px; color: var(--muted); }
+    .chat-title { font-weight: 450; font-size: 17px; line-height: 22px; color: var(--ink); }
+    .chat-sub { font-size: 13px; color: var(--ink-muted); }
     .chat-head-right { display: flex; align-items: center; gap: 8px; }
-    .bot-pill { padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
-    .bot-pill.on { background: var(--green-soft); color: var(--green); border: 1px solid #A7F3D0; }
-    .bot-pill.muted { background: var(--red-soft); color: var(--red); border: 1px solid #FECACA; }
+    .bot-pill { padding: 5px 12px; border-radius: var(--r-full); font-size: 12.5px; font-weight: 500; }
+    .bot-pill.on { background: var(--green-soft); color: var(--green); }
+    .bot-pill.muted { background: var(--red-soft); color: var(--red); }
 
-    .chat-stream { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
-    .msg-row { display: flex; flex-direction: column; max-width: 78%; }
+    .staff-takeover-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 0 8px 8px;
+      padding: 10px 16px;
+      background: var(--red-soft);
+      border-radius: var(--r-full);
+      color: var(--red);
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .staff-takeover-banner.show { display: flex; }
+
+    .chat-stream {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      width: 100%;
+      max-width: 760px;
+      margin: 0 auto;
+    }
+    .msg-row { display: flex; flex-direction: column; max-width: 82%; }
     .msg-row.user { align-self: flex-start; }
     .msg-row.bot { align-self: flex-end; align-items: flex-end; }
     .msg-row.staff { align-self: flex-end; align-items: flex-end; }
     .msg-row.sys { align-self: center; max-width: 92%; }
     .bubble {
-      padding: 10px 13px; border-radius: 12px; line-height: 1.48; white-space: pre-wrap; word-break: break-word;
-      font-size: 13px; box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
+      padding: 12px 18px;
+      border-radius: 24px;
+      line-height: 22px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 15px;
     }
-    .msg-row.user .bubble { background: #fff; border: 1px solid var(--border); border-bottom-left-radius: 4px; }
-    .msg-row.bot .bubble { background: #E5F0FF; border: 1px solid #BFDBFE; border-bottom-right-radius: 4px; }
-    .msg-row.staff .bubble { background: #FEF3C7; border: 1px solid #FDE68A; border-bottom-right-radius: 4px; }
-    .msg-row.sys .bubble { background: #E2E8F0; color: #334155; font-size: 11.5px; padding: 6px 12px; border-radius: 999px; text-align: center; }
-    .bubble a { color: #0052CC; text-decoration: underline; word-break: break-all; }
-    .msg-imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .msg-row.user .bubble { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-1); border-bottom-left-radius: 8px; }
+    .msg-row.bot .bubble { background: #e8f3fe; color: var(--ink); border-bottom-right-radius: 8px; }
+    .msg-row.staff .bubble { background: var(--amber-soft); color: var(--ink); border-bottom-right-radius: 8px; }
+    .msg-row.sys .bubble { background: var(--surface-chip); color: var(--ink-muted); font-size: 13px; padding: 6px 14px; border-radius: var(--r-full); text-align: center; }
+    .bubble a { color: var(--link); text-decoration: underline; word-break: break-all; }
+    .msg-imgs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
     .msg-imgs img {
-      width: 112px; height: 112px; object-fit: cover; border-radius: 8px;
-      border: 1px solid var(--border); cursor: pointer; background: #fff;
+      width: 118px; height: 152px; object-fit: cover; border-radius: var(--r-sm);
+      cursor: pointer; background: var(--surface-chip); box-shadow: var(--shadow-1);
     }
-    .msg-time { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .msg-time { font-size: 11.5px; color: var(--ink-quiet); margin-top: 4px; padding: 0 4px; }
     .shopee-strip-note {
-      font-size: 11px; color: #9A3412; background: #FFEDD5; border: 1px solid #FED7AA;
-      padding: 2px 7px; border-radius: 5px; margin-top: 4px; font-weight: 600;
+      font-size: 12px; color: var(--amber); background: var(--amber-soft);
+      padding: 3px 10px; border-radius: var(--r-full); margin-top: 4px; font-weight: 500;
     }
 
-    /* Composer */
-    .composer { background: #fff; border-top: 1px solid var(--border); padding: 10px 14px; flex-shrink: 0; }
-    .composer-mode-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
-    .sender-toggle { display: inline-flex; background: #F1F5F9; border-radius: 7px; padding: 2px; gap: 2px; }
+    /* Signature Floating White Prompt Pill (Gemini input-prompt) */
+    .composer {
+      width: 100%;
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 6px 12px 4px;
+      flex-shrink: 0;
+    }
+    .composer-mode-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .sender-toggle {
+      display: inline-flex;
+      background: var(--surface-chip);
+      border-radius: var(--r-full);
+      padding: 3px;
+      gap: 2px;
+    }
     .sender-toggle button {
-      border: none; background: transparent; padding: 4px 10px; border-radius: 5px;
-      font-size: 11.5px; font-weight: 600; cursor: pointer; color: #475569;
+      border: none; background: transparent; padding: 5px 12px; border-radius: var(--r-full);
+      font-family: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; color: var(--ink-muted);
     }
-    .sender-toggle button.active.cust { background: #fff; color: var(--blue); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
-    .sender-toggle button.active.staff { background: #FEF3C7; color: #B45309; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
-    .quick-chips { display: flex; gap: 5px; flex-wrap: wrap; }
+    .sender-toggle button.active.cust { background: var(--surface); color: var(--ink-black); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .sender-toggle button.active.staff { background: var(--amber-soft); color: var(--amber); }
+
+    .quick-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; justify-content: center; }
     .q-chip {
-      border: 1px solid var(--border); background: #F8FAFC; color: #334155;
-      padding: 3px 8px; border-radius: 999px; font-size: 11px; cursor: pointer;
+      border: none; background: var(--surface); color: var(--ink);
+      padding: 6px 14px; border-radius: var(--r-full); font-family: inherit; font-size: 13px; font-weight: 400;
+      cursor: pointer; box-shadow: var(--shadow-1); transition: background .12s;
     }
-    .q-chip:hover { background: #EFF6FF; border-color: #93C5FD; color: var(--blue); }
+    .q-chip:hover { background: var(--surface-chip); }
+
     .pending-img-bar {
-      display: none; align-items: center; gap: 8px; margin-bottom: 8px;
-      padding: 6px 10px; background: #F8FAFC; border: 1px dashed #94A3B8; border-radius: 8px;
+      display: none; align-items: center; gap: 10px; margin-bottom: 10px;
+      padding: 8px 14px; background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow-1);
     }
     .pending-img-bar.show { display: flex; }
-    .pending-img-bar img { width: 42px; height: 42px; object-fit: cover; border-radius: 6px; }
-    .input-row { display: flex; gap: 8px; align-items: flex-end; }
+    .pending-img-bar img { width: 44px; height: 44px; object-fit: cover; border-radius: 14px; }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      background: var(--surface);
+      border-radius: var(--r-lg);
+      min-height: 64px;
+      padding: 10px 12px 10px 16px;
+      box-shadow: var(--shadow-2);
+    }
+    .icon-upload-btn {
+      width: 36px; height: 36px; border: none; background: transparent; color: var(--ink-icon);
+      border-radius: var(--r-full); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+      font-size: 22px; line-height: 1; flex-shrink: 0; transition: background .12s;
+    }
+    .icon-upload-btn:hover { background: var(--surface-chip); color: var(--ink-black); }
     .input-row textarea {
-      flex: 1; resize: none; height: 40px; max-height: 110px; padding: 9px 12px;
-      border: 1px solid var(--border); border-radius: 8px; font-family: inherit; font-size: 13px; outline: none;
+      flex: 1;
+      resize: none;
+      height: 28px;
+      max-height: 110px;
+      padding: 2px 4px;
+      border: none;
+      background: transparent;
+      font-family: inherit;
+      font-size: 17px;
+      line-height: 24px;
+      color: var(--ink);
+      outline: none;
     }
-    .input-row textarea:focus { border-color: var(--blue); }
+    .input-row textarea::placeholder { color: var(--ink-quiet); opacity: 1; }
     .btn-send {
-      height: 40px; padding: 0 16px; border: none; border-radius: 8px;
-      background: var(--blue); color: #fff; font-weight: 700; cursor: pointer;
+      height: 40px;
+      padding: 0 20px;
+      border: none;
+      border-radius: var(--r-full);
+      background: var(--primary);
+      color: var(--on-primary);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      flex-shrink: 0;
     }
-    .btn-send:disabled { opacity: .55; cursor: not-allowed; }
+    .btn-send:hover { filter: brightness(0.95); }
+    .btn-send:disabled { opacity: 0.55; cursor: not-allowed; }
+
     .sapo-tag-bar {
-      display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px;
-      margin-top: 8px; padding-top: 8px; border-top: 1px dashed #E2E8F0;
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 5px;
+      margin-top: 10px;
     }
     .sapo-tag-btn {
-      border: 1px solid rgba(15,23,42,.08); border-radius: 4px; padding: 4px 5px;
-      font-size: 11px; font-weight: 600; cursor: pointer; text-align: center;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: .12s;
+      border: none;
+      border-radius: var(--r-full);
+      padding: 5px 6px;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: transform .1s, filter .12s;
     }
     .sapo-tag-btn:hover { filter: brightness(0.96); transform: translateY(-1px); }
-    .sapo-tag-btn.active { outline: 2px solid #0F172A; box-shadow: 0 2px 4px rgba(15,23,42,.18); }
+    .sapo-tag-btn.active { outline: 2px solid var(--ink-black); }
 
-    /* Right panel */
+    /* Right Panel (Tonal white surface card, no borders) */
     .conv-right {
-      background: #fff; border-left: 1px solid var(--border); overflow-y: auto; padding: 12px;
-      display: flex; flex-direction: column; gap: 12px;
+      background: var(--surface);
+      border-radius: var(--r-md);
+      box-shadow: var(--shadow-1);
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
     }
-    .side-card { border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; background: #fff; }
-    .side-card h4 { font-size: 14px; font-weight: 700; margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; }
-    .info-kv { display: flex; justify-content: space-between; font-size: 12px; padding: 3px 0; gap: 8px; }
-    .info-kv span:first-child { color: var(--muted); }
-    .info-kv strong { text-align: right; word-break: break-all; }
+    .side-card { background: transparent; padding: 0; }
+    .side-card h4 { font-size: 15px; font-weight: 540; margin-bottom: 10px; color: var(--ink); }
+    .info-kv { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; gap: 8px; }
+    .info-kv span:first-child { color: var(--ink-muted); }
+    .info-kv strong { font-weight: 500; text-align: right; word-break: break-all; color: var(--ink-black); }
     .tag-chips { display: flex; flex-wrap: wrap; gap: 6px; }
     .tag-chip {
-      font-size: 11.5px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border);
-      background: #F8FAFC; cursor: pointer; font-weight: 600; color: #475569;
+      font-size: 12px; padding: 5px 11px; border-radius: var(--r-full); border: none;
+      background: var(--surface-chip); cursor: pointer; font-weight: 500; color: var(--ink-black);
     }
-    .tag-chip.active { background: #DBEAFE; border-color: #60A5FA; color: #1D4ED8; }
-    .staff-btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .tag-chip.active { outline: 2px solid var(--ink-black); }
+    .staff-btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .debug-pre {
-      background: #0F172A; color: #E2E8F0; border-radius: 7px; padding: 9px; font-size: 11px;
+      background: #1f1f1f; color: #f2f0f0; border-radius: var(--r-sm); padding: 12px; font-size: 11.5px;
       font-family: Consolas, monospace; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word;
     }
+    details.tech-details summary { cursor: pointer; font-size: 13px; font-weight: 500; color: var(--ink-muted); list-style: none; }
+    details.tech-details[open] summary { margin-bottom: 10px; color: var(--ink-black); }
 
-    /* === TAB 2 & 3: PAGE CONTAINERS === */
-    .page-scroll { flex: 1; overflow-y: auto; padding: 18px 22px; }
-    .page-card { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
-    .page-card h3, .section-head h3 { font-size: 18px; font-weight: 700; margin-bottom: 10px; letter-spacing: -0.01em; }
-    .flat-section { padding: 4px 0 18px; }
-    table.data-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
-    table.data-tbl th, table.data-tbl td { border-bottom: 1px solid var(--border); padding: 9px 10px; text-align: left; vertical-align: top; }
-    table.data-tbl th { background: #F8FAFC; font-weight: 700; color: #334155; }
+    /* === TABS 2, 3, 4: GEMINI PAGE CONTAINERS === */
+    .page-scroll { flex: 1; overflow-y: auto; padding: 12px 32px 24px; }
+    .page-card {
+      background: var(--surface);
+      border-radius: var(--r-md);
+      box-shadow: var(--shadow-1);
+      padding: 24px 26px;
+      margin-bottom: 20px;
+    }
+    .page-card h3, .section-head h3, .conn-main h3 {
+      font-size: 28px;
+      font-weight: 350;
+      line-height: 36px;
+      letter-spacing: 0;
+      color: var(--ink);
+      margin-bottom: 14px;
+    }
+    .flat-section { padding: 8px 0 24px; }
+    table.data-tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
+    table.data-tbl th, table.data-tbl td { border-bottom: 1px solid var(--surface-chip); padding: 12px 10px; text-align: left; vertical-align: top; }
+    table.data-tbl th { font-weight: 540; color: var(--ink-muted); font-size: 13px; }
 
-    /* === TAB 4: KẾT NỐI KÊNH (6 SEPARATE CONNECTORS) === */
-    .conn-shell { flex: 1; display: grid; grid-template-columns: 280px 1fr; min-height: 0; }
-    .conn-sidebar { background: #fff; border-right: 1px solid var(--border); padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    /* === TAB 4: KẾT NỐI KÊNH === */
+    .conn-shell { flex: 1; display: grid; grid-template-columns: 280px 1fr; gap: 20px; padding: 8px 24px 20px; min-height: 0; }
+    .conn-sidebar {
+      background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow-1);
+      padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+    }
     .conn-nav-btn {
-      border: 1px solid var(--border); background: #fff; border-radius: 8px; padding: 10px 12px;
+      border: none; background: transparent; border-radius: var(--r-full); padding: 10px 14px;
       cursor: pointer; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      transition: .12s;
+      transition: background .12s;
     }
-    .conn-nav-btn:hover { background: #F8FAFC; }
-    .conn-nav-btn.active { border-color: var(--blue); background: #EFF6FF; box-shadow: 0 0 0 1px rgba(0,82,204,.15); }
-    .conn-status-dot { width: 8px; height: 8px; border-radius: 50%; background: #94A3B8; flex-shrink: 0; }
-    .conn-status-dot.ready { background: #047857; }
-    .conn-main { overflow-y: auto; padding: 20px 26px; background: #fff; }
-    .conn-main h3 { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
-    .conn-main h4 { font-size: 14px; font-weight: 700; }
+    .conn-nav-btn:hover { background: var(--canvas); }
+    .conn-nav-btn.active { background: var(--surface-chip); }
+    .conn-status-dot { width: 8px; height: 8px; border-radius: 50%; background: #c4c7c5; flex-shrink: 0; }
+    .conn-status-dot.ready { background: #1e8e3e; }
+    .conn-main {
+      overflow-y: auto; padding: 26px 30px; background: var(--surface);
+      border-radius: var(--r-md); box-shadow: var(--shadow-1);
+    }
+    .conn-main h4 { font-size: 15px; font-weight: 540; color: var(--ink); }
     .conn-banner {
-      padding: 10px 14px; border-radius: 0 6px 6px 0; margin-bottom: 16px; font-size: 13px; line-height: 1.5;
+      padding: 12px 16px; border-radius: var(--r-sm); margin-bottom: 16px; font-size: 14px; line-height: 20px;
     }
-    .conn-banner.warn { background: #FEF2F2; border-left: 3px solid #B91C1C; color: #991B1B; }
-    .conn-banner.ok { background: #ECFDF5; border-left: 3px solid #047857; color: #065F46; }
-    .conn-grid-2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; }
-    .field-group { margin-bottom: 12px; }
-    .field-group label { display: flex; justify-content: space-between; font-weight: 600; font-size: 13px; margin-bottom: 4px; }
-    .field-group .req { color: var(--red); font-size: 11.5px; }
-    .field-input-wrap { display: flex; gap: 6px; }
-    .field-input-wrap input {
-      flex: 1; padding: 8px 10px; border: 1px solid var(--border); border-radius: 7px; font-size: 13px; outline: none;
+    .conn-banner.warn { background: var(--red-soft); color: var(--red); }
+    .conn-banner.ok { background: var(--green-soft); color: var(--green); }
+    .conn-grid-2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 24px; }
+    .field-group { margin-bottom: 14px; }
+    .field-group label { display: flex; justify-content: space-between; font-weight: 500; font-size: 13.5px; margin-bottom: 6px; color: var(--ink); }
+    .field-group .req { color: var(--red); font-size: 12px; }
+    .field-input-wrap { display: flex; gap: 8px; align-items: center; }
+    .field-input-wrap input, .field-group select {
+      flex: 1; height: 42px; padding: 0 16px; border: none; background: var(--surface-chip);
+      border-radius: var(--r-full); font-family: inherit; font-size: 14px; color: var(--ink); outline: none;
     }
-    .field-input-wrap input:focus { border-color: var(--blue); }
-    .field-hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
-    .step-ol { padding-left: 18px; display: flex; flex-direction: column; gap: 7px; font-size: 13px; line-height: 1.5; color: #334155; }
+    .field-input-wrap input:focus { background: var(--blue-soft); }
+    .field-hint { font-size: 12.5px; color: var(--ink-muted); margin-top: 5px; padding-left: 4px; }
+    .step-ol { padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 21px; color: var(--ink-muted); }
     .webhook-box {
-      display: flex; align-items: center; gap: 8px; background: #F8FAFC; border: 1px solid var(--border);
-      padding: 8px 10px; border-radius: 7px; font-family: Consolas, monospace; font-size: 12px; margin-bottom: 14px;
+      display: flex; align-items: center; gap: 10px; background: var(--surface-chip);
+      padding: 10px 16px; border-radius: var(--r-full); font-family: Consolas, monospace; font-size: 13px; margin-bottom: 16px;
     }
-    .webhook-box code { flex: 1; word-break: break-all; }
-    .sim-inline-box {
-      margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border);
+    .webhook-box code { flex: 1; word-break: break-all; color: var(--ink-black); }
+    .sim-inline-box { margin-top: 20px; padding-top: 16px; }
+
+    /* Catalog Cards (Gemini rounded 28px/40px tonal tiles) */
+    .cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; margin-top: 14px; }
+    .cat-card {
+      border-radius: var(--r-md); overflow: hidden; background: var(--surface);
+      box-shadow: var(--shadow-1); display: flex; flex-direction: column; padding: 10px;
+    }
+    .cat-card img { width: 100%; height: 210px; object-fit: cover; border-radius: var(--r-sm); background: var(--surface-chip); cursor: pointer; }
+    .cat-card-body { padding: 10px 6px 4px; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+
+    /* Legal Footer (single subtle line in #444746) */
+    .legal-footer {
+      text-align: center;
+      font-size: 12.5px;
+      line-height: 17px;
+      color: var(--ink-muted);
+      padding: 4px 16px 10px;
+      flex-shrink: 0;
+      position: relative;
+      z-index: 2;
     }
 
-    /* Catalog grid */
-    .cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
-    .cat-card { border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: #fff; display: flex; flex-direction: column; }
-    .cat-card img { width: 100%; height: 170px; object-fit: cover; background: #F1F5F9; cursor: pointer; }
-    .cat-card-body { padding: 10px; flex: 1; display: flex; flex-direction: column; gap: 4px; }
-
-    /* Modals & Lightbox */
+    /* Modals, Toast & Lightbox */
     .modal-backdrop {
-      position: fixed; inset: 0; background: rgba(15, 23, 42, .52);
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.36);
       display: none; align-items: center; justify-content: center; z-index: 200; padding: 16px;
     }
     .modal-backdrop.open { display: flex; }
     .modal-box {
-      background: #fff; border-radius: 12px; max-width: 480px; width: 100%; padding: 18px 20px;
-      box-shadow: 0 20px 45px rgba(15,23,42,.25);
+      background: var(--surface); border-radius: var(--r-md); max-width: 480px; width: 100%; padding: 24px 26px;
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.16);
     }
-    .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 14px; }
-    .btn-md { padding: 8px 13px; border-radius: 7px; border: 1px solid var(--border); background: #fff; font-weight: 600; cursor: pointer; font-size: 12.5px; }
-    .btn-md.primary { background: var(--blue); color: #fff; border-color: var(--blue); }
-    .btn-md.danger { background: var(--red); color: #fff; border-color: var(--red); }
+    .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 18px; }
     .lightbox {
-      position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none;
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.85); display: none;
       align-items: center; justify-content: center; z-index: 300; cursor: zoom-out;
     }
     .lightbox.open { display: flex; }
-    .lightbox img { max-width: 92vw; max-height: 92vh; border-radius: 8px; }
-
-    /* Urgent Bot Controls & Staff-Waiting Visual Alerts */
-    .urgent-btn {
-      padding: 6px 11px; border-radius: 7px; font-size: 12px; font-weight: 700; cursor: pointer;
-      border: 1px solid #F87171; background: #7F1D1D; color: #FFFFFF;
-      display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; transition: .15s;
-    }
-    .urgent-btn:hover { background: #991B1B; }
-    .urgent-btn.paused { background: #B91C1C; color: #fff; border-color: #FCA5A5; }
-    .waiting-top-btn {
-      padding: 6px 10px; border-radius: 7px; font-size: 12px; font-weight: 700; cursor: pointer;
-      border: 1px solid #475569; background: #273347; color: #F1F5F9;
-      display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
-    }
-    .waiting-top-btn.has-waiting { background: #B91C1C; border-color: #FCA5A5; color: #FFFFFF; }
-    .queue-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
-    .q-tab {
-      border: 1px solid var(--border); background: #F8FAFC; color: #334155;
-      padding: 6px 4px; border-radius: 6px; font-size: 11.5px; font-weight: 700; cursor: pointer; text-align: center;
-    }
-    .q-tab.active { background: var(--blue); color: #fff; border-color: var(--blue); }
-    .q-tab.waiting.active { background: #B91C1C; border-color: #B91C1C; color: #fff; }
-    .q-tab.waiting.alert { border-color: #FCA5A5; color: #B91C1C; background: #FEF2F2; }
-    .conv-item.needs-staff { background: #FFF5F5; border-left: 3px solid #B91C1C; }
-    .conv-item.needs-staff.active { background: #FEE2E2; }
-    .wait-badge {
-      font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px;
-      background: #B91C1C; color: #FFFFFF; white-space: nowrap;
-    }
-    .inline-bot-btn {
-      border: 1px solid var(--border); background: #fff; color: #334155; font-size: 11px; font-weight: 700;
-      padding: 3px 8px; border-radius: 5px; cursor: pointer; white-space: nowrap;
-    }
-    .inline-bot-btn.stop { border-color: #FECACA; color: #B91C1C; background: #FEF2F2; }
-    .inline-bot-btn.start { border-color: #A7F3D0; color: #047857; background: #ECFDF5; }
-    .staff-takeover-banner {
-      display: none; align-items: center; justify-content: space-between; gap: 10px;
-      padding: 8px 14px; background: #FEF2F2; border-bottom: 1px solid #FECACA; color: #991B1B; font-size: 12.5px; font-weight: 600;
-    }
-    .staff-takeover-banner.show { display: flex; }
+    .lightbox img { max-width: 92vw; max-height: 92vh; border-radius: var(--r-md); }
     .handoff-toast {
-      position: fixed; right: 18px; top: 64px; z-index: 250; max-width: 390px;
-      background: #1E293B; color: #fff; border-left: 4px solid #EF4444; border-radius: 8px;
-      padding: 12px 14px; box-shadow: 0 14px 36px rgba(15,23,42,.35); display: none; flex-direction: column; gap: 8px;
+      position: fixed; right: 20px; top: 62px; z-index: 250; max-width: 390px;
+      background: var(--surface); color: var(--ink); border-radius: var(--r-md);
+      padding: 16px 18px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.16); display: none; flex-direction: column; gap: 10px;
     }
     .handoff-toast.show { display: flex; }
-    details.tech-details summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--muted); list-style: none; }
-    details.tech-details[open] summary { margin-bottom: 8px; color: var(--text); }
+
+    @media (max-width: 1120px) {
+      .conv-shell { grid-template-columns: 270px 1fr; }
+      .conv-right { display: none; }
+    }
   </style>
 </head>
 <body>
-
-  <!-- TOP NAVIGATION -->
-  <header class="topbar">
-    <div class="topbar-left">
-      <div class="brand">
-        <div class="brand-logo">S</div>
-        <span>Sand OmniAI</span>
+  <div class="app-shell" id="appShell">
+    <!-- GEMINI 288px WHITE LEFT RAIL -->
+    <aside class="nav-rail" aria-label="Điều hướng chính">
+      <div class="rail-top-row">
+        <div class="brand">
+          <svg class="brand-sparkle" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <path d="M14 2C14 8.627 19.373 14 26 14C19.373 14 14 19.373 14 26C14 19.373 8.627 14 2 14C8.627 14 14 8.627 14 2Z" fill="url(#sandSparkleGrad)"/>
+            <defs>
+              <linearGradient id="sandSparkleGrad" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#4285F4"/>
+                <stop offset="0.5" stop-color="#9B72CB"/>
+                <stop offset="1" stop-color="#34A853"/>
+              </linearGradient>
+            </defs>
+          </svg>
+          <span>Sand OmniAI</span>
+        </div>
+        <button type="button" class="rail-toggle-btn" onclick="toggleRail()" title="Thu gọn thanh bên">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+        </button>
       </div>
-      <nav class="nav-tabs">
+
+      <nav class="rail-nav-group">
         <button class="nav-tab active" data-tab="conv" onclick="switchTab('conv')">
-          Hội thoại <span class="nav-badge" id="navConvCount">1</span>
+          <span class="nav-tab-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span>Hội thoại</span>
+          </span>
+          <span class="nav-badge" id="navConvCount">1</span>
         </button>
         <button class="nav-tab" data-tab="orders" onclick="switchTab('orders')">
-          Đơn hàng <span class="nav-badge amber" id="navHandoffCount">0</span>
+          <span class="nav-tab-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            <span>Đơn hàng &amp; Handoff</span>
+          </span>
+          <span class="nav-badge alert-red" id="navHandoffCount">0</span>
         </button>
         <button class="nav-tab" data-tab="ai" onclick="switchTab('ai')">
-          Công cụ AI
+          <span class="nav-tab-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>Công cụ AI</span>
+          </span>
         </button>
         <button class="nav-tab" data-tab="channels" onclick="switchTab('channels')">
-          Kết nối Kênh <span class="nav-badge sky">6</span>
+          <span class="nav-tab-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            <span>Kết nối Kênh</span>
+          </span>
+          <span class="nav-badge">6</span>
         </button>
       </nav>
-    </div>
 
-    <div class="topbar-right">
-      <button class="waiting-top-btn" id="waitingTopBtn" onclick="jumpToWaitingQueue()" title="Xem ngay các hội thoại đã chuyển quyền chờ nhân viên trả lời">
-        Chờ NV: <span id="waitingTopCount">0</span>
-      </button>
-      <button class="urgent-btn" id="globalPauseBtn" onclick="toggleGlobalBotPause()" title="Nút khẩn cấp: Dừng hoặc mở lại toàn bộ Bot trên mọi kênh ngay lập tức">
-        Dừng tất cả Bot
-      </button>
-
-      <!-- Channel Picker Dropdown -->
-      <div class="page-picker-wrap">
-        <button class="page-picker-btn" id="pagePickerBtn" onclick="togglePageDropdown(event)">
-          <span id="pagePickerSummary">Tất cả kênh</span> ▾
-        </button>
-        <div class="page-dropdown" id="pageDropdown" onclick="event.stopPropagation()">
-          <div class="pd-head">
-            <span>Chọn trang hiển thị</span>
-            <button class="btn-xs" onclick="switchTab('channels'); closePageDropdown();">Cấu hình kênh</button>
-          </div>
-          <div class="pd-search">
-            <input id="pdSearchInput" placeholder="Tìm kiếm theo tên, nền tảng..." oninput="renderPageDropdown()" />
-            <button class="btn-xs" onclick="clearPageFilter()">Xóa lọc</button>
-          </div>
-          <div class="pd-chips" id="pdPlatformChips"></div>
-          <label class="pd-all">
-            <input type="checkbox" id="pdSelectAll" onchange="toggleSelectAllPages(this.checked)" />
-            <span>Chọn tất cả trang đang lọc</span>
-          </label>
-          <div class="pd-list" id="pdList"></div>
-          <div class="pd-foot">
-            <button class="pd-apply" onclick="applyPageDropdown()">Chọn</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </header>
-
-  <!-- TAB 1: HỘI THOẠI -->
-  <section class="view-panel active" id="tab-conv">
-    <div class="conv-shell">
-      <!-- Left sidebar -->
-      <aside class="conv-left">
-        <div class="conv-left-top">
-          <div class="queue-tabs">
-            <button type="button" class="q-tab active" id="qTabAll" onclick="setQueueFilter('all')">Tất cả (<span id="qCntAll">0</span>)</button>
-            <button type="button" class="q-tab waiting" id="qTabWait" onclick="setQueueFilter('waiting')">Chờ NV (<span id="qCntWait">0</span>)</button>
-            <button type="button" class="q-tab" id="qTabBot" onclick="setQueueFilter('bot')">Bot bật (<span id="qCntBot">0</span>)</button>
-          </div>
-          <div class="search-row">
-            <input id="convSearchInput" placeholder="Tìm tên khách, tin nhắn..." oninput="renderSidebar()" />
-            <select id="labelFilterSelect" onchange="renderSidebar()">
-              <option value="">Lọc nhãn (Tất cả)</option>
-              <option value="__bot_on">Bot đang mở</option>
-              <option value="__muted">Đã Mute (NV trực)</option>
-            </select>
-          </div>
-          <div class="left-actions">
-            <select id="newSessionChannelSelect" style="padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:11.5px;">
-              <option value="zalo_oa">Zalo OA (ZOA)</option>
-              <option value="facebook">Facebook</option>
-              <option value="zalo_personal">Zalo Cá Nhân</option>
-              <option value="tiktok">TikTok</option>
-              <option value="shopee">Shopee</option>
-              <option value="website">Website</option>
-            </select>
-            <button class="btn-xs primary" onclick="createCustomerSession()">+ Phiên mới</button>
-            <button class="btn-xs" id="syncSbBtn" onclick="syncFromSupabase(true)">Supabase</button>
-            <button class="btn-xs" id="soundToggleBtn" onclick="toggleSoundAlert()" title="Bật/tắt âm báo khi có khách chuyển cho nhân viên">Âm báo: Bật</button>
-            <button class="btn-xs danger" onclick="openBulkDeleteModal()">Dọn phiên</button>
-          </div>
-        </div>
-        <div class="hidden-bar" id="hiddenBar"></div>
-        <div class="conv-list" id="convList"></div>
-      </aside>
-
-      <!-- Center chat stream -->
-      <main class="conv-center">
-        <div class="chat-head">
-          <div class="chat-head-left">
-            <span class="plat-badge plat-zalo_oa" id="headChannelBadge">ZOA</span>
-            <div>
-              <div class="chat-title" id="chatTitle">Khách 1</div>
-              <div class="chat-sub" id="chatSub">Zalo OA (ZOA Premium)</div>
-            </div>
-          </div>
-          <div class="chat-head-right">
-            <span class="bot-pill on" id="botStatusPill">Bot đang mở</span>
-            <button class="btn-md danger" id="headBotToggleBtn" onclick="toggleActiveThreadBot()">Dừng Bot</button>
-          </div>
-        </div>
-
-        <div class="staff-takeover-banner" id="staffTakeoverBanner">
-          <span id="staffTakeoverText">Hội thoại này đã chuyển quyền cho Nhân viên trực — Bot đang TẮT.</span>
-          <button class="btn-xs primary" onclick="toggleThreadBot(activeId, false)">Mở lại Bot</button>
-        </div>
-
-        <div class="chat-stream" id="chatStream"></div>
-
-        <div class="composer" id="composerArea">
-          <div class="composer-mode-bar">
-            <div class="sender-toggle">
-              <button type="button" id="modeCustBtn" class="active cust" onclick="setComposerMode('customer')">Khách hàng</button>
-              <button type="button" id="modeStaffBtn" onclick="setComposerMode('staff')">Nhân viên (Mute 12h)</button>
-            </div>
-            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#334155;font-weight:600;cursor:pointer;" title="Gom nhiều tin khách gửi liên tiếp trong 4.5 giây trước khi bot trả lời (giống Zalo thật)">
-              <input type="checkbox" id="debounceModeToggle" checked disabled />
-              <span>Gom tin 8s (Luôn bật)</span>
-            </label>
-            <div class="quick-chips">
-              <button class="q-chip" onclick="quickAsk('shop có tứ thân không ạ')">Tứ thân?</button>
-              <button class="q-chip" onclick="quickAsk('có bà ba đỏ không')">Bà ba đỏ</button>
-              <button class="q-chip" onclick="quickAsk('váy dạ hội dưới 1 triệu')">Dạ hội &lt;1tr</button>
-              <button class="q-chip" onclick="quickAsk('xem thêm')">Xem thêm</button>
-              <button class="q-chip" onclick="quickAsk('2')">Chọn số 2</button>
-              <button class="q-chip" onclick="quickAsk('cho mình giữ 10 bộ ngày 20/12 nhé')">Handoff giữ đồ</button>
-            </div>
-          </div>
-          <div class="pending-img-bar" id="pendingImgBar">
-            <img id="pendingImgPreview" alt="preview" />
-            <span style="font-size:12px;flex:1;">Ảnh đính kèm đã sẵn sàng gửi (hỗ trợ dán Ctrl+V)</span>
-            <select id="mockPhotoTypeSelect" style="font-size:11.5px;padding:3px 6px;border:1px solid var(--border);border-radius:5px;">
-              <option value="sand_outfit">Ảnh mẫu Sand Outfit</option>
-              <option value="non_outfit">Ảnh hóa đơn / không phải đồ (→ NV)</option>
-              <option value="low_similarity">Ảnh giống thấp / không khớp kho (→ NV)</option>
-              <option value="external">Ảnh ngoài / Bàn giao NV</option>
-            </select>
-            <button class="btn-xs danger" onclick="clearPendingImage()">✕ Gỡ ảnh</button>
-          </div>
-          <div class="input-row">
-            <input type="file" id="imgFileInput" accept="image/*" style="display:none" onchange="handleFilePick(event)" />
-            <button class="btn-md" type="button" title="Tải ảnh hoặc dán Ctrl+V" onclick="document.getElementById('imgFileInput').click()">Ảnh</button>
-            <textarea id="msgInput" placeholder="Nhập tin nhắn khách hoặc Ctrl+V dán ảnh... (Enter để gửi)" onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); sendMessage(); }"></textarea>
-            <button class="btn-send" id="sendBtn" onclick="sendMessage()">Gửi</button>
-          </div>
-          <div class="sapo-tag-bar" id="composerTagBar"></div>
-        </div>
-      </main>
-
-      <!-- Right info (Clean & Shop-Owner Focused) -->
-      <aside class="conv-right">
-        <div class="side-card">
-          <h4>Điều khiển Bot nhanh</h4>
-          <button class="btn-md danger" id="sideBotToggleBtn" style="width:100%;margin-bottom:8px;" onclick="toggleActiveThreadBot()">Dừng Bot cho khách này</button>
-          <div class="staff-btn-grid">
-            <button class="btn-xs" onclick="resetCurrentSession()">Reset phiên</button>
-            <button class="btn-xs danger" onclick="requestDeleteSession(activeId)">Xóa phiên</button>
-          </div>
-        </div>
-
-        <div class="side-card">
-          <h4>Thông tin hội thoại</h4>
-          <div class="info-kv"><span>Khách hàng</span><strong id="infoName">—</strong></div>
-          <div class="info-kv"><span>Nền tảng</span><strong id="infoChannel">—</strong></div>
-          <div class="info-kv"><span>Trang / Shop</span><strong id="infoPageLabel">—</strong></div>
-          <div class="info-kv"><span>Trạng thái Bot</span><strong id="infoMuted">—</strong></div>
-          <div class="info-kv"><span>Chính sách link</span><strong id="infoLinkPolicy">—</strong></div>
-          <span id="infoThreadId" style="display:none;"></span>
-        </div>
-
-        <div class="side-card">
-          <h4>Nhãn hội thoại</h4>
-          <div class="tag-chips" id="sessionTagChips"></div>
-        </div>
-
-        <div class="side-card">
-          <details class="tech-details">
-            <summary>Chi tiết kỹ thuật &amp; Debug (IT)</summary>
-            <div style="display:flex;gap:6px;margin-bottom:8px;">
-              <button class="btn-xs" onclick="testEchoLoop()">Test Echo Guard</button>
-              <button class="btn-xs" onclick="simulateStaff('chào bạn mình là nhân viên shop ạ')">NV nhắn tay</button>
-            </div>
-            <pre class="debug-pre" id="debugPre">Chưa có dữ liệu phiên này.</pre>
-          </details>
-        </div>
-      </aside>
-    </div>
-  </section>
-
-  <!-- TAB 2: ĐƠN HÀNG & HANDOFF -->
-  <section class="view-panel" id="tab-orders">
-    <div class="page-scroll">
-      <div class="page-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-          <h3>Phiếu Bàn Giao Nhân Viên &amp; Chốt đơn</h3>
-          <button class="btn-xs primary" onclick="refreshHandoffs()">Tải lại</button>
-        </div>
-        <table class="data-tbl">
-          <thead>
-            <tr>
-              <th>Thời gian</th>
-              <th>Khách hàng</th>
-              <th>Mẫu liên quan</th>
-              <th>Yêu cầu khách gửi</th>
-              <th>Trạng thái</th>
-              <th>Thao tác</th>
-            </tr>
-          </thead>
-          <tbody id="handoffTableBody">
-            <tr><td colspan="6" style="color:var(--muted);">Chưa có phiếu bàn giao nào.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-  <!-- TAB 3: CÔNG CỤ AI & TRA KHO -->
-  <section class="view-panel" id="tab-ai">
-    <div class="page-scroll">
-      <div class="conn-grid-2">
-        <div class="page-card">
-          <h3>Động cơ AI &amp; Bộ nhớ</h3>
-          <div class="field-group">
-            <label>Chế độ xử lý tin nhắn</label>
-            <div style="display:flex;gap:8px;">
-              <button class="btn-md" id="engMockBtn" onclick="selectEngine('mock')">Offline RAG Engine (0₫)</button>
-              <button class="btn-md" id="engGeminiBtn" onclick="selectEngine('gemini')">Live Gemini API</button>
-            </div>
-          </div>
-          <div class="field-group">
-            <label>Model Gemini</label>
-            <select id="setModel" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:7px;">
-              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
-              <option value="gemini-3.6-flash">gemini-3.6-flash</option>
-              <option value="gemini-3.8-flash">gemini-3.8-flash</option>
-              <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-              <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
-              <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
-            </select>
-          </div>
-          <div class="field-group">
-            <label>Gemini API Key (lưu cục bộ trên trình duyệt)</label>
-            <div class="field-input-wrap">
-              <input type="password" id="setApiKey" placeholder="AIza... (để trống sẽ tự dùng key trong .env.local nếu có)" />
-            </div>
-          </div>
-          <div class="field-group">
-            <label>Supabase URL &amp; Key (tùy chọn)</label>
-            <div class="field-input-wrap" style="margin-bottom:6px;">
-              <input id="setSbUrl" placeholder="https://xxxx.supabase.co" />
-            </div>
-            <div class="field-input-wrap">
-              <input type="password" id="setSbKey" placeholder="sb_secret_... / service_role" />
-            </div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn-md primary" onclick="saveSettings()">Lưu cấu hình AI</button>
-            <button class="btn-md" onclick="testSupabaseConn()">Test Supabase</button>
-            <button class="btn-md" onclick="exportQaLogs()">Xuất QA Log (.json)</button>
-          </div>
-          <div id="sbTestMsg" style="margin-top:8px;font-size:12.5px;"></div>
-        </div>
-
-        <div class="page-card">
-          <h3>Trạng thái Hệ thống</h3>
-          <div id="healthCardBody" style="font-size:13px;line-height:1.75;">Đang tải trạng thái...</div>
-        </div>
+      <div class="rail-notice">
+        <span>Chế độ mô phỏng cục bộ &amp; đồng bộ Supabase. Bấm <button type="button" class="rail-link-inline" onclick="openBulkDeleteModal()">Dọn phiên</button> để quản lý lịch sử test.</span>
       </div>
 
-      <div class="flat-section">
-        <div class="section-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
-          <h3 style="margin:0;">Tra Kho Sản Phẩm &amp; Ảnh Gốc (5.506+ SP)</h3>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <input id="catQueryInput" placeholder="Tìm tên đồ, mã SKU, màu sắc..." style="padding:7px 10px;border:1px solid var(--border);border-radius:7px;width:230px;background:#fff;" onkeydown="if(event.key==='Enter') loadCatalog(0)" />
-            <input id="catMaxPriceInput" type="number" placeholder="Giá tối đa (k)" style="padding:7px 10px;border:1px solid var(--border);border-radius:7px;width:120px;background:#fff;" />
-            <button class="btn-md primary" onclick="loadCatalog(0)">Tìm kho</button>
+      <div class="rail-spacer"></div>
+
+      <div class="rail-footer">
+        <div class="rail-location">
+          <span class="rail-loc-city">TP. Hồ Chí Minh, Việt Nam</span>
+          <span class="rail-loc-sub">195/9 Nguyễn Văn Thương • 9h00–20h00</span>
+        </div>
+        <select id="newSessionChannelSelect" class="rail-channel-select" aria-label="Chọn kênh tạo phiên mới">
+          <option value="zalo_oa">Kênh mới: Zalo OA (ZOA)</option>
+          <option value="facebook">Kênh mới: Facebook</option>
+          <option value="zalo_personal">Kênh mới: Zalo Cá Nhân</option>
+          <option value="tiktok">Kênh mới: TikTok</option>
+          <option value="shopee">Kênh mới: Shopee</option>
+          <option value="website">Kênh mới: Website</option>
+        </select>
+        <button type="button" class="pill-primary" style="width:100%;" onclick="createCustomerSession()">+ Phiên mới</button>
+        <button type="button" class="pill-chip" style="width:100%;" id="syncSbBtn" onclick="syncFromSupabase(true)">Đồng bộ Supabase</button>
+      </div>
+    </aside>
+
+    <!-- MAIN STAGE ON WARM OFF-WHITE CANVAS (#faf9f9) -->
+    <div class="main-stage">
+      <div class="glow-backdrop" aria-hidden="true"></div>
+
+      <!-- BORDERLESS FLOATING TOP BAR -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="rail-toggle-btn rail-open-btn" onclick="toggleRail()" title="Mở thanh bên">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+          </button>
+        </div>
+
+        <div class="topbar-right">
+          <button type="button" class="pill-link" id="soundToggleBtn" onclick="toggleSoundAlert()" title="Bật/tắt âm báo khi có khách chuyển cho nhân viên">Âm báo: Bật</button>
+          <button type="button" class="pill-link" onclick="toggleInspector()" title="Ẩn/hiện bảng thông tin & nhãn">Thông tin</button>
+          <button class="waiting-top-btn" id="waitingTopBtn" onclick="jumpToWaitingQueue()" title="Xem ngay các hội thoại đã chuyển quyền chờ nhân viên trả lời">
+            Chờ NV: <span id="waitingTopCount">0</span>
+          </button>
+
+          <div class="page-picker-wrap">
+            <button class="page-picker-btn" id="pagePickerBtn" onclick="togglePageDropdown(event)">
+              <span id="pagePickerSummary">Tất cả 6 kênh</span> ▾
+            </button>
+            <div class="page-dropdown" id="pageDropdown" onclick="event.stopPropagation()">
+              <div class="pd-head">
+                <span>Chọn trang hiển thị</span>
+                <button class="btn-xs" onclick="switchTab('channels'); closePageDropdown();">Cấu hình kênh</button>
+              </div>
+              <div class="pd-search">
+                <input id="pdSearchInput" placeholder="Tìm kiếm theo tên, nền tảng..." oninput="renderPageDropdown()" />
+                <button class="btn-xs" onclick="clearPageFilter()">Xóa lọc</button>
+              </div>
+              <div class="pd-chips" id="pdPlatformChips"></div>
+              <label class="pd-all">
+                <input type="checkbox" id="pdSelectAll" onchange="toggleSelectAllPages(this.checked)" />
+                <span>Chọn tất cả trang đang lọc</span>
+              </label>
+              <div class="pd-list" id="pdList"></div>
+              <div class="pd-foot">
+                <button class="pd-apply" onclick="applyPageDropdown()">Chọn</button>
+              </div>
+            </div>
+          </div>
+
+          <button class="urgent-btn" id="globalPauseBtn" onclick="toggleGlobalBotPause()" title="Nút khẩn cấp: Dừng hoặc mở lại toàn bộ Bot trên mọi kênh ngay lập tức">
+            Dừng tất cả Bot
+          </button>
+        </div>
+      </header>
+
+      <!-- TAB 1: HỘI THOẠI -->
+      <section class="view-panel active" id="tab-conv">
+        <div class="conv-shell" id="convShell">
+          <!-- Left conversation list card -->
+          <aside class="conv-left">
+            <div class="conv-left-top">
+              <div class="queue-tabs">
+                <button type="button" class="q-tab active" id="qTabAll" onclick="setQueueFilter('all')">Tất cả (<span id="qCntAll">0</span>)</button>
+                <button type="button" class="q-tab waiting" id="qTabWait" onclick="setQueueFilter('waiting')">Chờ NV (<span id="qCntWait">0</span>)</button>
+                <button type="button" class="q-tab" id="qTabBot" onclick="setQueueFilter('bot')">Bot bật (<span id="qCntBot">0</span>)</button>
+              </div>
+              <div class="search-row">
+                <input id="convSearchInput" placeholder="Tìm tên khách, tin nhắn..." oninput="renderSidebar()" />
+                <select id="labelFilterSelect" onchange="renderSidebar()">
+                  <option value="">Tất cả nhãn</option>
+                  <option value="__bot_on">Bot đang mở</option>
+                  <option value="__muted">Đã Mute (NV trực)</option>
+                </select>
+              </div>
+            </div>
+            <div class="hidden-bar" id="hiddenBar"></div>
+            <div class="conv-list" id="convList"></div>
+          </aside>
+
+          <!-- Center chat stream + Gemini Floating Prompt Pill -->
+          <main class="conv-center">
+            <div class="chat-head">
+              <div class="chat-head-left">
+                <span class="plat-badge plat-zalo_oa" id="headChannelBadge">ZOA</span>
+                <div>
+                  <div class="chat-title" id="chatTitle">Khách 1</div>
+                  <div class="chat-sub" id="chatSub">Zalo OA (ZOA Premium)</div>
+                </div>
+              </div>
+              <div class="chat-head-right">
+                <span class="bot-pill on" id="botStatusPill">Bot đang mở</span>
+                <button class="btn-md danger" id="headBotToggleBtn" onclick="toggleActiveThreadBot()">Dừng Bot</button>
+              </div>
+            </div>
+
+            <div class="staff-takeover-banner" id="staffTakeoverBanner">
+              <span id="staffTakeoverText">Hội thoại này đã chuyển quyền cho Nhân viên trực — Bot đang TẮT.</span>
+              <button class="btn-xs primary" onclick="toggleThreadBot(activeId, false)">Mở lại Bot</button>
+            </div>
+
+            <div class="chat-stream" id="chatStream"></div>
+
+            <div class="composer" id="composerArea">
+              <div class="composer-mode-bar">
+                <div class="sender-toggle">
+                  <button type="button" id="modeCustBtn" class="active cust" onclick="setComposerMode('customer')">Khách hàng</button>
+                  <button type="button" id="modeStaffBtn" onclick="setComposerMode('staff')">Nhân viên (Mute 12h)</button>
+                </div>
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-muted);font-weight:500;cursor:pointer;" title="Gom nhiều tin khách gửi liên tiếp trong 8 giây trước khi bot trả lời">
+                  <input type="checkbox" id="debounceModeToggle" checked disabled />
+                  <span>Gom tin 8s (Luôn bật)</span>
+                </label>
+              </div>
+
+              <div class="pending-img-bar" id="pendingImgBar">
+                <img id="pendingImgPreview" alt="preview" />
+                <span style="font-size:13px;flex:1;">Ảnh đính kèm đã sẵn sàng gửi (Ctrl+V)</span>
+                <select id="mockPhotoTypeSelect" style="font-size:12px;padding:4px 10px;border:none;background:var(--surface-chip);border-radius:9999px;">
+                  <option value="sand_outfit">Ảnh mẫu Sand Outfit</option>
+                  <option value="non_outfit">Ảnh hóa đơn / không phải đồ (→ NV)</option>
+                  <option value="low_similarity">Ảnh giống thấp / không khớp kho (→ NV)</option>
+                  <option value="external">Ảnh ngoài / Bàn giao NV</option>
+                </select>
+                <button class="btn-xs danger" onclick="clearPendingImage()">Gỡ ảnh</button>
+              </div>
+
+              <div class="input-row">
+                <input type="file" id="imgFileInput" accept="image/*" style="display:none" onchange="handleFilePick(event)" />
+                <button class="icon-upload-btn" type="button" title="Tải ảnh hoặc dán Ctrl+V" onclick="document.getElementById('imgFileInput').click()">+</button>
+                <textarea id="msgInput" placeholder="Nhập tin nhắn khách hoặc dán ảnh..." onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); sendMessage(); }"></textarea>
+                <button class="btn-send" id="sendBtn" onclick="sendMessage()">Gửi</button>
+              </div>
+
+              <div class="quick-chips">
+                <button class="q-chip" onclick="quickAsk('shop có tứ thân không ạ')">Tứ thân?</button>
+                <button class="q-chip" onclick="quickAsk('có bà ba đỏ không')">Bà ba đỏ</button>
+                <button class="q-chip" onclick="quickAsk('váy dạ hội dưới 1 triệu')">Dạ hội &lt;1tr</button>
+                <button class="q-chip" onclick="quickAsk('xem thêm')">Xem thêm</button>
+                <button class="q-chip" onclick="quickAsk('2')">Chọn số 2</button>
+                <button class="q-chip" onclick="quickAsk('cho mình giữ 10 bộ ngày 20/12 nhé')">Handoff giữ đồ</button>
+              </div>
+              <div class="sapo-tag-bar" id="composerTagBar"></div>
+            </div>
+          </main>
+
+          <!-- Right tonal white info panel -->
+          <aside class="conv-right">
+            <div class="side-card">
+              <h4>Điều khiển Bot nhanh</h4>
+              <button class="btn-md danger" id="sideBotToggleBtn" style="width:100%;margin-bottom:10px;" onclick="toggleActiveThreadBot()">Dừng Bot cho khách này</button>
+              <div class="staff-btn-grid">
+                <button class="btn-xs" style="justify-content:center;" onclick="resetCurrentSession()">Reset phiên</button>
+                <button class="btn-xs danger" style="justify-content:center;" onclick="requestDeleteSession(activeId)">Xóa phiên</button>
+              </div>
+            </div>
+
+            <div class="side-card">
+              <h4>Thông tin hội thoại</h4>
+              <div class="info-kv"><span>Khách hàng</span><strong id="infoName">—</strong></div>
+              <div class="info-kv"><span>Nền tảng</span><strong id="infoChannel">—</strong></div>
+              <div class="info-kv"><span>Trang / Shop</span><strong id="infoPageLabel">—</strong></div>
+              <div class="info-kv"><span>Trạng thái Bot</span><strong id="infoMuted">—</strong></div>
+              <div class="info-kv"><span>Chính sách link</span><strong id="infoLinkPolicy">—</strong></div>
+              <span id="infoThreadId" style="display:none;"></span>
+            </div>
+
+            <div class="side-card">
+              <h4>Nhãn hội thoại</h4>
+              <div class="tag-chips" id="sessionTagChips"></div>
+            </div>
+
+            <div class="side-card">
+              <details class="tech-details">
+                <summary>Chi tiết kỹ thuật &amp; Debug (IT)</summary>
+                <div style="display:flex;gap:6px;margin-bottom:8px;">
+                  <button class="btn-xs" onclick="testEchoLoop()">Test Echo Guard</button>
+                  <button class="btn-xs" onclick="simulateStaff('chào bạn mình là nhân viên shop ạ')">NV nhắn tay</button>
+                </div>
+                <pre class="debug-pre" id="debugPre">Chưa có dữ liệu phiên này.</pre>
+              </details>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- TAB 2: ĐƠN HÀNG & HANDOFF -->
+      <section class="view-panel" id="tab-orders">
+        <div class="page-scroll">
+          <div class="page-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+              <h3 style="margin:0;">Phiếu Bàn Giao Nhân Viên &amp; Chốt đơn</h3>
+              <button class="btn-md primary" onclick="refreshHandoffs()">Tải lại</button>
+            </div>
+            <table class="data-tbl">
+              <thead>
+                <tr>
+                  <th>Thời gian</th>
+                  <th>Khách hàng</th>
+                  <th>Mẫu liên quan</th>
+                  <th>Yêu cầu khách gửi</th>
+                  <th>Trạng thái</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="handoffTableBody">
+                <tr><td colspan="6" style="color:var(--ink-muted);">Chưa có phiếu bàn giao nào.</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
-        <div id="catStatsBar" style="margin-bottom:10px;font-size:12.5px;color:var(--muted);"></div>
-        <div class="cat-grid" id="catGrid"></div>
-      </div>
-    </div>
-  </section>
+      </section>
 
-  <!-- TAB 4: KẾT NỐI KÊNH (6 CONNECTOR RIÊNG BIỆT) -->
-  <section class="view-panel" id="tab-channels">
-    <div class="conn-shell">
-      <aside class="conn-sidebar" id="connSidebar"></aside>
-      <div class="conn-main" id="connMain">
-        <div class="page-card">Đang tải danh sách 6 nền tảng...</div>
-      </div>
+      <!-- TAB 3: CÔNG CỤ AI & TRA KHO -->
+      <section class="view-panel" id="tab-ai">
+        <div class="page-scroll">
+          <div class="conn-grid-2">
+            <div class="page-card">
+              <h3>Động cơ AI &amp; Bộ nhớ</h3>
+              <div class="field-group">
+                <label>Chế độ xử lý tin nhắn</label>
+                <div style="display:flex;gap:8px;">
+                  <button class="btn-md" id="engMockBtn" onclick="selectEngine('mock')">Offline RAG Engine (0₫)</button>
+                  <button class="btn-md" id="engGeminiBtn" onclick="selectEngine('gemini')">Live Gemini API</button>
+                </div>
+              </div>
+              <div class="field-group">
+                <label>Model Gemini</label>
+                <select id="setModel" style="width:100%;">
+                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                  <option value="gemini-3.6-flash">gemini-3.6-flash</option>
+                  <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+                  <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+                  <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
+                  <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label>Gemini API Key (lưu cục bộ trên trình duyệt)</label>
+                <div class="field-input-wrap">
+                  <input type="password" id="setApiKey" placeholder="AIza... (để trống sẽ tự dùng key trong .env.local nếu có)" />
+                </div>
+              </div>
+              <div class="field-group">
+                <label>Supabase URL &amp; Key (tùy chọn)</label>
+                <div class="field-input-wrap" style="margin-bottom:8px;">
+                  <input id="setSbUrl" placeholder="https://xxxx.supabase.co" />
+                </div>
+                <div class="field-input-wrap">
+                  <input type="password" id="setSbKey" placeholder="sb_secret_... / service_role" />
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                <button class="btn-md primary" onclick="saveSettings()">Lưu cấu hình AI</button>
+                <button class="btn-md" onclick="testSupabaseConn()">Test Supabase</button>
+                <button class="btn-md" onclick="exportQaLogs()">Xuất QA Log (.json)</button>
+              </div>
+              <div id="sbTestMsg" style="margin-top:10px;font-size:13px;"></div>
+            </div>
+
+            <div class="page-card">
+              <h3>Trạng thái Hệ thống</h3>
+              <div id="healthCardBody" style="font-size:14px;line-height:1.9;color:var(--ink-muted);">Đang tải trạng thái...</div>
+            </div>
+          </div>
+
+          <div class="flat-section">
+            <div class="section-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:8px;">
+              <h3 style="margin:0;">Tra Kho Sản Phẩm &amp; Ảnh Gốc</h3>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input id="catQueryInput" placeholder="Tìm tên đồ, mã SKU, màu sắc..." style="height:40px;padding:0 16px;border:none;border-radius:9999px;width:250px;background:var(--surface);box-shadow:var(--shadow-1);font-family:inherit;font-size:14px;outline:none;" onkeydown="if(event.key==='Enter') loadCatalog(0)" />
+                <input id="catMaxPriceInput" type="number" placeholder="Giá tối đa (k)" style="height:40px;padding:0 14px;border:none;border-radius:9999px;width:130px;background:var(--surface);box-shadow:var(--shadow-1);font-family:inherit;font-size:14px;outline:none;" />
+                <button class="btn-md primary" style="height:40px;" onclick="loadCatalog(0)">Tìm kho</button>
+              </div>
+            </div>
+            <div id="catStatsBar" style="margin-bottom:12px;font-size:13px;color:var(--ink-muted);"></div>
+            <div class="cat-grid" id="catGrid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: KẾT NỐI KÊNH -->
+      <section class="view-panel" id="tab-channels">
+        <div class="conn-shell">
+          <aside class="conn-sidebar" id="connSidebar"></aside>
+          <div class="conn-main" id="connMain">
+            <div>Đang tải danh sách 6 nền tảng...</div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="legal-footer">
+        Sand OmniAI • Hệ thống tư vấn đa kênh Sand Outfit (sandoutfit.com) — AI có thể cần nhân viên kiểm kho thực tế trước khi chốt đơn.
+      </footer>
     </div>
-  </section>
+  </div>
 
   <!-- DELETE / CONFIRM MODAL -->
   <div class="modal-backdrop" id="deleteModal">
     <div class="modal-box">
-      <h3 id="delModalTitle" style="font-size:15px;margin-bottom:8px;">Xác nhận xóa phiên</h3>
-      <p id="delModalDesc" style="font-size:12.5px;color:var(--muted);line-height:1.5;"></p>
-      <div id="delBulkList" style="max-height:200px;overflow:auto;margin-top:10px;display:none;"></div>
+      <h3 id="delModalTitle" style="font-size:20px;font-weight:450;margin-bottom:8px;">Xác nhận xóa phiên</h3>
+      <p id="delModalDesc" style="font-size:14px;color:var(--ink-muted);line-height:20px;"></p>
+      <div id="delBulkList" style="max-height:200px;overflow:auto;margin-top:12px;display:none;"></div>
       <div class="modal-actions" id="delModalActions"></div>
     </div>
   </div>
@@ -767,10 +1378,10 @@
   <!-- FLOATING HANDOFF ALERT TOAST -->
   <div class="handoff-toast" id="handoffToast">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-      <strong style="font-size:13px;color:#FCA5A5;">Khách mới chuyển quyền cho Nhân viên</strong>
-      <button type="button" onclick="dismissHandoffToast()" style="background:none;border:none;color:#CBD5E1;cursor:pointer;font-size:14px;">✕</button>
+      <strong style="font-size:14px;font-weight:540;color:var(--red);">Khách mới chuyển quyền cho Nhân viên</strong>
+      <button type="button" onclick="dismissHandoffToast()" style="background:none;border:none;color:var(--ink-muted);cursor:pointer;font-size:15px;">✕</button>
     </div>
-    <div id="handoffToastBody" style="font-size:12.5px;color:#E2E8F0;line-height:1.45;"></div>
+    <div id="handoffToastBody" style="font-size:13.5px;color:var(--ink);line-height:19px;"></div>
     <div style="display:flex;gap:8px;justify-content:flex-end;">
       <button class="btn-xs" onclick="dismissHandoffToast()">Để sau</button>
       <button class="btn-xs primary" id="handoffToastOpenBtn">Mở hội thoại</button>
@@ -783,6 +1394,12 @@
   </div>
 
   <script>
+    function toggleRail() {
+      document.getElementById('appShell')?.classList.toggle('rail-collapsed');
+    }
+    function toggleInspector() {
+      document.getElementById('convShell')?.classList.toggle('hide-right');
+    }
     const STAFF_ID = '__staff__';
     const ALLOWED_MODELS = new Set([
       'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash',
